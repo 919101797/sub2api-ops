@@ -1,0 +1,73 @@
+{
+  "name": "@liquid-glass/react",
+  "version": "0.1.0",
+  "description": "Optical surfaces and tactile controls for React",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "files": [
+    "dist",
+    "style.css",
+    "style.css.d.ts",
+    "DESIGN.md",
+    "SPEC.md",
+    "skills"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./style.css": {
+      "types": "./style.css.d.ts",
+      "default": "./style.css"
+    }
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5190 --strictPort",
+    "build": "tsc -p tsconfig.json",
+    "watch": "tsc -p tsconfig.json -w --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "build:lab": "vite build --outDir lab-dist",
+    "test": "vitest run --environment jsdom",
+    "prepack": "npm run build",
+    "storybook": "storybook dev --host 127.0.0.1 --port 6006 --ci --exact-port --disable-telemetry",
+    "build:storybook": "storybook build --disable-telemetry",
+    "test:stories": "vitest run --environment jsdom tests/stories.test.tsx",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "peerDependencies": {
+    "react": ">=19",
+    "react-dom": ">=19",
+    "react-select": "^5.10.2"
+  },
+  "devDependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@heroicons/react": "2.2.0",
+    "@storybook/addon-a11y": "11.0.5",
+    "@storybook/addon-docs": "11.0.5",
+    "@storybook/react-vite": "11.0.5",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/user-event": "14.6.1",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.4",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "@vitejs/plugin-react": "^6.0.5",
+    "jsdom": "^30.0.1",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "react-select": "^5.10.2",
+    "storybook": "11.0.5",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vite": "^8.2.1",
+    "vitest": "^4.1.10"
+  },
+  "dependencies": {
+    "@internationalized/date": "3.12.4",
+    "react-aria-components": "1.23.0"
+  }
+}

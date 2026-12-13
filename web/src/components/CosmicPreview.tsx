@@ -1,9 +1,12 @@
 import { prepareCosmicTextures } from './scenes/cosmicTextures'
 import { useEffect, useRef } from 'react'
 import { drawMoon, drawGalaxy, drawNebula } from './scenes/cosmic'
+import { legendScenes } from './scenes/legends'
+import { isLegend, legendFrame, type LegendStyle } from './scenes/legendStory'
 import { type CosmicStyle } from './scenes/cosmicMotion'
-const scenes = { moon: drawMoon, galaxy: drawGalaxy, nebula: drawNebula }
-export function CosmicPreview({ style }: { style: CosmicStyle }) {
+const previewProgress = { kunpeng: 0.06, kuafu: 0.16, qixi: 0.96, galaxy: 0.7, nebula: 0.58, moon: 0.64 }
+const scenes = { ...legendScenes, moon: drawMoon, galaxy: drawGalaxy, nebula: drawNebula }
+export function CosmicPreview({ style }: { style: CosmicStyle | LegendStyle }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     if (typeof CanvasRenderingContext2D === 'undefined') return
@@ -14,9 +17,17 @@ export function CosmicPreview({ style }: { style: CosmicStyle }) {
       if (disposed) return
       ctx.clearRect(0, 0, 200, 120)
       ctx.save()
-      ctx.scale(5 / 6, 5 / 6)
-      // Frame the same renderer around its celestial object for the small swatch.
-      ctx.translate(-95, 12)
+      const legend = isLegend(style)
+      const width = legend ? 1200 : 300, height = legend ? 800 : 225
+      if (legend) {
+        const center = legendFrame(width, height)
+        ctx.translate(100, 60)
+        ctx.scale(0.34, 0.34)
+        ctx.translate(-center.x, -center.y)
+      } else {
+        ctx.scale(5 / 6, 5 / 6)
+        ctx.translate(-95, 12)
+      }
       scenes[style](
         ctx,
         {
@@ -27,10 +38,10 @@ export function CosmicPreview({ style }: { style: CosmicStyle }) {
           energy: 0.3,
           focus: false,
           eclipse: 0.46,
-          sceneProgress: style === 'galaxy' ? 0.7 : style === 'nebula' ? 0.58 : 0.64,
+          sceneProgress: previewProgress[style],
         },
-        300,
-        225,
+        width,
+        height,
         0,
         {
           dark: true,
@@ -42,7 +53,7 @@ export function CosmicPreview({ style }: { style: CosmicStyle }) {
       )
       ctx.restore()
     }
-    void prepareCosmicTextures(style)
+    void prepareCosmicTextures(style, 'preview')
       .then(paint)
       .catch(() => {})
     return () => {

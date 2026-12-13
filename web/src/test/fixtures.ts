@@ -92,6 +92,8 @@ export function dashboardFixture(): DashboardResponse {
         requestTimeoutSeconds: 15,
         resetAtToleranceSeconds: 3600,
         usageDropTolerancePercent: 1,
+        autoUseResetCredit: true,
+        resetCreditLeadMinutes: 30,
       },
       capacitySync: { intervalSeconds: 600, minimumUsedPercent: 5, minimumChangeUsd: 1 },
       promptAudit: { maxRequestBodyMiB: 10, normalRetentionDays: 7, riskRetentionDays: 30 },
@@ -106,6 +108,7 @@ export function dashboardFixture(): DashboardResponse {
         exemptUserIds: [],
       },
     },
+    configRevision: 'test-revision',
     jobs: [
       {
         kind: 'reset',
@@ -232,6 +235,7 @@ export const promptsFixture: PromptAuditListResponse = {
   ],
 }
 export const sessionFixture: PromptAuditSessionResponse = {
+  nextCursor: null,
   fingerprint: 'example-session-01',
   startedAt: '2026-09-06T06:20:00Z',
   endedAt: '2026-09-06T06:25:00Z',

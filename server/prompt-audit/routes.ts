@@ -58,7 +58,7 @@ function sessionIdentity(
 export function registerPromptCaptureRoute(app: FastifyInstance, input: {
   captureSecret: string
   maxRequestBodyBytes: () => number
-  service: Pick<PromptAuditService, 'enqueue' | 'store'>
+  service: Pick<PromptAuditService, 'enqueue' | 'store'> & Partial<Pick<PromptAuditService, 'skip'>>
 }): void {
   app.addContentTypeParser(
     PROMPT_CAPTURE_CONTENT_TYPE,
@@ -76,9 +76,16 @@ export function registerPromptCaptureRoute(app: FastifyInstance, input: {
       await reply.code(404).send()
       return
     }
+    const encoding = firstHeader(request.headers['x-original-content-encoding']).toLowerCase()
+    if (encoding && encoding !== 'identity') {
+      input.service.skip?.('compressed')
+      await reply.code(204).send()
+      return
+    }
     const bytes = declaredBodySize(request)
     const configuredLimit = Math.min(PROMPT_CAPTURE_BODY_LIMIT, Math.max(1, input.maxRequestBodyBytes()))
     if (bytes === null || bytes > configuredLimit) {
+      if (request.url === '/internal/prompts/capture') input.service.skip?.('size')
       await reply.code(204).send()
     }
   }
@@ -89,6 +96,7 @@ export function registerPromptCaptureRoute(app: FastifyInstance, input: {
   }, async (request, reply) => {
     const requestId = normalizedRequestId(request.headers['x-request-id'])
     if (!requestId || typeof request.body !== 'string') {
+      input.service.skip?.('invalid')
       await reply.code(202).send({ accepted: false })
       return
     }
@@ -96,15 +104,17 @@ export function registerPromptCaptureRoute(app: FastifyInstance, input: {
     try {
       body = JSON.parse(request.body)
     } catch {
+      input.service.skip?.('invalid')
       await reply.code(202).send({ accepted: false })
       return
     }
     const parsed = parsePrompt(body)
     const identity = sessionIdentity(request.headers, body)
+    if (!parsed) input.service.skip?.('invalid')
     const accepted = parsed ? input.service.enqueue({
       ...parsed,
       requestId,
-      endpoint: request.headers['x-original-uri'] as string || '/v1/responses',
+      endpoint: '/v1/responses',
       capturedAt: new Date(),
       apiKey: apiKeyFromHeaders(request.headers),
       sessionFingerprint: identity ? createHash('sha256').update(identity.value).digest('hex') : '',
@@ -144,15 +154,16 @@ export function registerPromptCaptureRoute(app: FastifyInstance, input: {
       return
     }
     const identity = sessionIdentity(request.headers, body)
-    await input.service.store({
+    const stored = await input.service.store({
       ...parsed,
       requestId,
-      endpoint: firstHeader(request.headers['x-original-uri']) || '/v1/responses#websocket',
+      endpoint: '/v1/responses#websocket',
       capturedAt,
       apiKey: '',
       sessionFingerprint: identity ? createHash('sha256').update(identity.value).digest('hex') : '',
       sessionSource: identity?.source ?? '',
     })
-    await reply.code(201).send({ stored: true })
+    if (stored === false) await reply.code(204).send()
+    else await reply.code(201).send({ stored: true })
   })
 }

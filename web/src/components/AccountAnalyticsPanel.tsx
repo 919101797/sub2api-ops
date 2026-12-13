@@ -1,6 +1,8 @@
-import { SelectionRail, SelectionIndicator } from './SelectionRail'
+import { ChoiceMenu } from './OpsSelect'
+import { Button } from './ui'
+import { SelectionRail } from './SelectionRail'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Clock3, Gauge, Layers3, RefreshCw, UsersRound } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 
 import type {
@@ -97,7 +99,6 @@ function UserAnalytics({ user, initiallyOpen }: { user: AccountUserAnalytics; in
     <details className="user-analytics" open={initiallyOpen}>
       <summary>
         <span className="user-analytics__identity">
-          <span className="user-avatar" aria-hidden="true">{(user.username || user.email).slice(0, 1).toUpperCase()}</span>
           <span><strong>{user.email}</strong><small>{user.username || '未设置用户名'} · 用户 #{user.userId}</small></span>
         </span>
         <span className="user-analytics__metric"><small>请求</small><strong>{exactNumber(user.requests)}</strong></span>
@@ -145,8 +146,7 @@ function AnalyticsContent({ data }: { data: AccountAnalyticsResponse }) {
   if (data.users.length === 0) {
     return (
       <div className="account-analytics__empty">
-        <Layers3 size={19} aria-hidden="true" />
-        <div><strong>这个时间段没有用量</strong><p>当账号产生新请求后，用户和模型数据会出现在这里。</p></div>
+        <strong>这个时间段没有用量</strong>
       </div>
     )
   }
@@ -154,19 +154,20 @@ function AnalyticsContent({ data }: { data: AccountAnalyticsResponse }) {
   return (
     <>
       <dl className="account-analytics__summary">
-        <div><dt><UsersRound size={13} aria-hidden="true" />关联 / 有用量</dt><dd>{data.users.length} <small>/ {data.usersWithUsage}</small></dd></div>
-        <div><dt><Layers3 size={13} aria-hidden="true" />请求</dt><dd>{exactNumber(data.requests)}</dd></div>
+        <div><dt>关联 / 有用量</dt><dd>{data.users.length} <small>/ {data.usersWithUsage}</small></dd></div>
+        <div><dt>请求</dt><dd>{exactNumber(data.requests)}</dd></div>
         <div><dt>Token</dt><dd title={exactNumber(data.totalTokens)}>{compactNumber(data.totalTokens)}</dd></div>
         <div><dt>实际计费</dt><dd>{currency(data.costUsd)}</dd></div>
-        <div><dt><Gauge size={13} aria-hidden="true" />缓存命中</dt><dd>{percent(data.cacheHitRate)}</dd></div>
-        <div><dt><Clock3 size={13} aria-hidden="true" />平均响应</dt><dd>{duration(data.averageDurationMs)}</dd></div>
+        <div><dt>缓存命中</dt><dd>{percent(data.cacheHitRate)}</dd></div>
+        <div><dt>平均响应</dt><dd>{duration(data.averageDurationMs)}</dd></div>
       </dl>
       <div className="account-analytics__users">
         {data.users.map((user, index) => <UserAnalytics key={user.userId} user={user} initiallyOpen={index === 0} />)}
       </div>
-      <p className="analytics-methodology">
-        展示目标分组内全部活跃订阅用户，无请求的用户保留为 0；缓存命中率 = 缓存读取 Token / 总输入 Token；TPS 按首字返回后的生成耗时加权；首字时间仅统计 sub2api 已记录 TTFT 的请求；金额为 actual cost。
-      </p>
+      <details className="metric-notes">
+        <summary>统计口径</summary>
+        <p>按目标分组的活跃订阅统计，无请求时用量记为 0。金额取 actual cost。缓存命中率为缓存读取 Token 除以总输入 Token。TPS 按首字后的生成耗时加权，首字耗时只计已记录 TTFT 的请求。</p>
+      </details>
     </>
   )
 }
@@ -180,7 +181,7 @@ export function AccountAnalyticsPanel({ account }: { account: AccountRuntime }) 
   const selectedHistoricalCycle = selection.range === 'cycle'
     && selection.cycleResetAt !== currentCycleResetAt
     ? selection.cycleResetAt
-    : ''
+    : null
   const query = useQuery({
     queryKey: ['account-analytics', account.key, selection.range, selection.range === 'cycle' ? selection.cycleResetAt : null],
     queryFn: () => api.accountAnalytics(account.key, selection.range, selection.range === 'cycle' ? selection.cycleResetAt : undefined),
@@ -190,21 +191,40 @@ export function AccountAnalyticsPanel({ account }: { account: AccountRuntime }) 
   return (
     <section className="account-analytics" aria-label="用户与模型用量">
       <header className="account-analytics__header">
-        <div><h3>用户与模型用量</h3><p>{query.data ? `${selection.range === 'cycle' ? '重置周期 · ' : ''}${dateTime(query.data.startAt)} 至 ${dateTime(query.data.endAt)}` : '按账号的实际上游请求聚合'}</p></div>
+        <div>
+          <h3>用户与模型用量</h3>
+          {query.data && <p>{`${selection.range === 'cycle' ? '重置周期 · ' : ''}${dateTime(query.data.startAt)} 至 ${dateTime(query.data.endAt)}`}</p>}
+        </div>
         <div className="account-analytics__controls">
-        <SelectionRail className="range-switch account-analytics__range-switch" role="group" aria-label="用量时间范围">
-          {RANGE_OPTIONS.map((option) => (
-            <button key={option.value} type="button" aria-pressed={selection.range === option.value} onClick={() => setSelection({ range: option.value })}><SelectionIndicator active={selection.range === option.value} />{option.label}</button>
-          ))}
-          {currentCycleResetAt !== undefined && <button type="button" aria-pressed={selection.range === 'cycle' && selection.cycleResetAt === currentCycleResetAt} onClick={() => setSelection({ range: 'cycle', cycleResetAt: currentCycleResetAt })}><SelectionIndicator active={selection.range === 'cycle' && selection.cycleResetAt === currentCycleResetAt} />本周期</button>}
-        </SelectionRail>
-        {cycles.length > 1 && <label className="account-analytics__cycle-select"><span>历史周期</span><select aria-label="选择历史重置周期" value={selectedHistoricalCycle} onChange={(event) => {
-          const resetAt = Number(event.target.value)
-          if (Number.isFinite(resetAt) && resetAt > 0) setSelection({ range: 'cycle', cycleResetAt: resetAt })
-        }}>
-          <option value="">选择周期</option>
-          {cycles.slice(1).map((cycle, index) => <option key={cycle.resetAt} value={cycle.resetAt}>{cycleLabel(cycle, index + 1)} · {dateTime(cycle.resetAt)}</option>)}
-        </select></label>}
+          <SelectionRail
+            className="analytics-range"
+            name="用量时间范围"
+            value={selection.range === 'cycle' && selection.cycleResetAt !== currentCycleResetAt ? null : selection.range}
+            items={[
+              ...RANGE_OPTIONS,
+              ...(currentCycleResetAt === undefined ? [] : [{ value: 'cycle' as const, label: '本周期' }]),
+            ]}
+            onChange={(range) => {
+              if (range !== 'cycle') setSelection({ range })
+              else if (currentCycleResetAt !== undefined) setSelection({ range, cycleResetAt: currentCycleResetAt })
+            }}
+          />
+          {cycles.length > 1 && (
+            <label className="account-analytics__cycle-select">
+              <span>历史周期</span>
+              <ChoiceMenu
+                className="cycle-menu"
+                name="选择历史重置周期"
+                value={selectedHistoricalCycle}
+                placeholder="选择周期"
+                options={cycles.slice(1).map((cycle, index) => ({
+                  value: cycle.resetAt,
+                  label: `${cycleLabel(cycle, index + 1)} · ${dateTime(cycle.resetAt)}`,
+                }))}
+                onChange={cycleResetAt => setSelection({ range: 'cycle', cycleResetAt })}
+              />
+            </label>
+          )}
         </div>
       </header>
 
@@ -219,7 +239,7 @@ export function AccountAnalyticsPanel({ account }: { account: AccountRuntime }) 
       {query.error && (
         <div className="account-analytics__error" role="alert">
           <div><strong>用量读取失败</strong><p>{query.error.message}</p></div>
-          <button type="button" onClick={() => void query.refetch()}><RefreshCw size={14} aria-hidden="true" />重试</button>
+          <Button variant="quiet" onClick={() => void query.refetch()}>重试</Button>
         </div>
       )}
       {query.data && <AnalyticsContent data={query.data} />}

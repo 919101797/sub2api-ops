@@ -58,13 +58,13 @@ export class PromptMediaStore {
   }
 
   async remove(relativePaths: string[]): Promise<void> {
-    await Promise.all(relativePaths.map(async (relativePath) => {
+    for (const relativePath of relativePaths) {
       try {
         await unlink(this.absolute(relativePath))
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }
-    }))
+    }
   }
 
   async readablePath(relativePath: string): Promise<string | null> {

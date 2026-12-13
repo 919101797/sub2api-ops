@@ -1,7 +1,6 @@
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import helmet from '@fastify/helmet'
 import rateLimit from '@fastify/rate-limit'
 import secureSession from '@fastify/secure-session'
 import fastifyStatic from '@fastify/static'
@@ -9,12 +8,13 @@ import Fastify from 'fastify'
 
 import { AnalyticsRepository } from './analytics.js'
 import { AutomationEngine } from './automation/engine.js'
-import { AuthService } from './auth.js'
+import { AuthService, sessionOptions } from './auth.js'
 import { loadConfig, loadEnv, saveConfig } from './config.js'
 import { PromptAuditRepository } from './prompt-audit/repository.js'
 import { registerPromptCaptureRoute } from './prompt-audit/routes.js'
 import { PromptAuditService } from './prompt-audit/service.js'
 import { registerRoutes } from './routes.js'
+import { registerSecurityHeaders } from './security-headers.js'
 import { RequestLimitsStore } from './request-limits/policy.js'
 import { join } from 'node:path'
 import { StateStore } from './store.js'
@@ -58,6 +58,7 @@ const promptAuditRepository = new PromptAuditRepository({
 })
 
 const app = Fastify({
+  disableRequestLogging: true,
   logger: { level: env.NODE_ENV === 'production' ? 'info' : 'debug' },
   trustProxy: true,
   bodyLimit: 256 * 1024,
@@ -65,30 +66,9 @@ const app = Fastify({
 const promptAudit = new PromptAuditService(promptAuditRepository, app.log)
 await promptAudit.initialize()
 
-await app.register(helmet, {
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", 'https://challenges.cloudflare.com'],
-      styleSrc: ["'self'", "'unsafe-inline'"],
-      imgSrc: ["'self'", 'data:'],
-      frameSrc: ['https://challenges.cloudflare.com'],
-      connectSrc: ["'self'", 'https://challenges.cloudflare.com'],
-    },
-  },
-})
+await registerSecurityHeaders(app)
 await app.register(rateLimit, { global: false })
-await app.register(secureSession, {
-  key: Buffer.from(env.SESSION_KEY_BASE64, 'base64'),
-  cookieName: 'sub2api_ops_session',
-  expiry: 60 * 60 * 12,
-  cookie: {
-    path: env.COOKIE_PATH,
-    httpOnly: true,
-    secure: env.COOKIE_SECURE,
-    sameSite: 'strict',
-  },
-})
+await app.register(secureSession, sessionOptions(env))
 
 registerPromptCaptureRoute(app, {
   captureSecret: env.PROMPT_CAPTURE_SECRET,
@@ -106,7 +86,7 @@ app.addHook('onRequest', async (request, reply) => {
   }
 })
 
-await registerRoutes(app, { env, client, store, engine, auth, analytics, promptAuditRepository, startedAt, requestLimits })
+await registerRoutes(app, { env, client, store, engine, auth, analytics, promptAuditRepository, auditStats: () => promptAudit.stats(), startedAt, requestLimits })
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url))
 const webRoot = resolve(currentDirectory, '../web')

@@ -1,13 +1,14 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 
+import { SCENE_TOGGLE_EVENT } from './scenes/sceneInteraction'
 import { AppearanceProvider } from './Appearance'
 import { AppShell } from './AppShell'
+import { dashboardFixture } from '@/test/fixtures'
+import { AccountsPage } from '@/pages/AccountsPage'
 import { PageHeading } from './ui'
 
-vi.mock('./open-source/Ferrofluid', () => ({ default: () => <canvas data-renderer="ferrofluid" /> }))
-vi.mock('./open-source/LightTunnel', () => ({ default: () => <canvas data-renderer="lighttunnel" /> }))
 
 function CurrentPath() {
   return <output aria-label="当前路径">{useLocation().pathname}</output>
@@ -44,6 +45,142 @@ describe('AppShell mobile swipe navigation', () => {
     vi.unstubAllGlobals()
   })
 
+  it('场景-008-50：桌面与手机共用工具栏，只有主动选择场景才加载画布，切回简洁后卸载', async () => {
+    render(<AppearanceProvider initialPreference={{ theme: 'light', style: 'plain' }}>
+      <MemoryRouter><AppShell user={user} onLogout={vi.fn()}><CurrentPath /></AppShell></MemoryRouter>
+    </AppearanceProvider>)
+    const header = within(screen.getByRole('banner'))
+    expect(header.getByRole('navigation', { name: '主导航' })).toBeVisible()
+    expect(header.getByRole('button', { name: '快速跳转' })).toBeVisible()
+    expect(screen.queryByRole('complementary')).toBeNull()
+    expect(document.querySelector('canvas')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '外观设置' }))
+    const dialog = within(screen.getByRole('dialog', { name: '外观设置' }))
+    expect(dialog.queryByRole('group', { name: '静态背景' })).toBeNull()
+    expect(dialog.queryByRole('button', { name: /^(简洁|湖畔|关闭场景)$/ })).toBeNull()
+    expect(dialog.getAllByRole('button', { name: /^选择.+皮肤$/ })).toHaveLength(9)
+    const eclipse = dialog.getByRole('button', { name: '选择日蚀皮肤' })
+    fireEvent.click(eclipse)
+    await waitFor(() => expect(document.querySelector('.visual-hero canvas')).toBeInTheDocument())
+    const off = dialog.getByRole('button', { name: '关闭场景' })
+    off.focus()
+    fireEvent.click(off)
+    expect(eclipse).toHaveFocus()
+    expect(dialog.queryByRole('button', { name: '关闭场景' })).toBeNull()
+    expect(document.querySelector('.visual-hero')).toBeNull()
+    expect(document.documentElement.dataset.style).toBe('plain')
+  })
+
+  it('场景-008-67：主菜单用实心符号配短标签，工具条保留文字和快捷操作', async () => {
+    render(<AppearanceProvider initialPreference={{ theme: 'light', style: 'plain' }}>
+      <MemoryRouter><AppShell user={user} onLogout={vi.fn()}><CurrentPath /></AppShell></MemoryRouter>
+    </AppearanceProvider>)
+    for (const name of ['主导航', '移动端导航']) {
+      const nav = screen.getByRole('navigation', { name })
+      const links = within(nav).getAllByRole('link')
+      expect(links.map(link => link.textContent)).toEqual(['总览', '账号', '审计', '活动', '设置', '资源'])
+      for (const link of links) {
+        const symbol = link.querySelector('svg')
+        expect(symbol).toHaveAttribute('fill', 'currentColor')
+        expect(symbol).toHaveAttribute('aria-hidden', 'true')
+      }
+      expect(nav.querySelector('.lg-tab-bar-glass')).toHaveAttribute('aria-hidden', 'true')
+      expect(nav.querySelectorAll('.lg-plane')).toHaveLength(1)
+      expect(nav.querySelector('.lg-tab-lens')).toHaveAttribute('aria-hidden', 'true')
+      expect(links[0]).toHaveAttribute('aria-current', 'page')
+      const bar = links[0]!.closest<HTMLElement>('.lg-tab-bar')!
+      vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 8, 360, 52))
+      fireEvent.pointerMove(links[1]!, { clientX: 110, clientY: 34 })
+      await waitFor(() => expect(bar.style.getPropertyValue('--light-x')).toBe('90px'))
+      fireEvent.pointerLeave(bar)
+      expect(bar.style.getPropertyValue('--light-x')).toBe('')
+    }
+    expect(screen.getByRole('button', { name: '快速跳转' })).toHaveTextContent('搜索')
+    expect(screen.getByRole('button', { name: '外观设置' })).toHaveTextContent('外观')
+    fireEvent.click(screen.getByRole('button', { name: '快速跳转' }))
+    expect(screen.queryByText('Enter 打开')).toBeNull()
+    expect(screen.getByRole('textbox', { name: '搜索功能' })).toHaveFocus()
+  })
+
+  it.each(['主导航', '移动端导航'])('场景-008-70、71：%s 拖动只预览，取消不切页，释放只触发一次跳转', (name) => {
+    render(<AppearanceProvider initialPreference={{ theme: 'light', style: 'plain' }}>
+      <MemoryRouter basename="/ops" initialEntries={['/ops/']}>
+        <AppShell user={user} onLogout={vi.fn()}><CurrentPath /></AppShell>
+      </MemoryRouter>
+    </AppearanceProvider>)
+    const nav = screen.getByRole('navigation', { name })
+    const links = within(nav).getAllByRole('link')
+    expect(links).toHaveLength(6)
+    expect(links[3]).toHaveAttribute('href', '/ops/activity')
+    // 模拟六个 80px 宽的标签，jsdom 本身没有布局和指针捕获。
+    const bar = links[0]!.closest<HTMLElement>('.lg-tab-bar')!
+    bar.style.padding = '4px 8.5px'
+    Object.defineProperty(bar, 'clientWidth', { value: 497 })
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 497, 62))
+    bar.setPointerCapture = vi.fn()
+    bar.hasPointerCapture = () => true
+    bar.releasePointerCapture = vi.fn()
+    const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: 44, clientY: 24 }
+    const drag = () => {
+      fireEvent.pointerDown(links[0]!, pointer)
+      expect(bar).toHaveAttribute('data-lifted')
+      fireEvent.pointerMove(bar, { ...pointer, clientX: 284 })
+      expect(links[0]).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByLabelText('当前路径')).toHaveTextContent(/^\/$/)
+    }
+    drag()
+    fireEvent.pointerCancel(bar, pointer)
+    expect(bar).not.toHaveAttribute('data-lifted')
+    expect(links[0]).toHaveAttribute('aria-current', 'page')
+    const clicked = vi.fn()
+    nav.addEventListener('click', clicked)
+    drag()
+    fireEvent.pointerUp(bar, { ...pointer, clientX: 284 })
+    expect(clicked).toHaveBeenCalledOnce()
+    expect(links[3]).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByLabelText('当前路径')).toHaveTextContent('/activity')
+    expect(bar).not.toHaveAttribute('data-lifted')
+  })
+
+  it('场景-008-52：同名账号可按邮箱快速定位，清除后恢复列表', () => {
+    const dashboard = dashboardFixture()
+    dashboard.accounts[1]!.label = dashboard.accounts[0]!.label
+    render(<AppearanceProvider initialPreference={{ theme: 'light', style: 'plain' }}>
+      <MemoryRouter>
+        <AppShell user={user} accounts={dashboard.accounts} onLogout={vi.fn()}>
+          <CurrentPath /><AccountsPage dashboard={dashboard} />
+        </AppShell>
+      </MemoryRouter>
+    </AppearanceProvider>)
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    const search = screen.getByRole('textbox', { name: '搜索功能' })
+    fireEvent.change(search, { target: { value: 'OPS-2@' } })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(screen.getByLabelText('当前路径')).toHaveTextContent('/accounts')
+    expect(screen.getByText('ops-2@example.com')).toBeInTheDocument()
+    expect(screen.queryByText('ops-1@example.com')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '清除账号定位' }))
+    expect(screen.getByText('ops-1@example.com')).toBeInTheDocument()
+  })
+
+  it('场景-008-60：带末尾斜杠的设置地址和快速跳转都保留当前草稿', () => {
+    render(<AppearanceProvider initialPreference={{ theme: 'light', style: 'plain' }}>
+      <MemoryRouter initialEntries={['/settings/']}>
+        <AppShell user={user} onLogout={vi.fn()}><input aria-label="配置草稿" /></AppShell>
+      </MemoryRouter>
+    </AppearanceProvider>)
+    const current = screen.getByRole('link', { name: '系统设置' })
+    expect(current).toHaveAttribute('aria-current', 'page')
+    fireEvent.change(screen.getByLabelText('配置草稿'), { target: { value: 'edited' } })
+    fireEvent.click(current)
+    expect(screen.getByLabelText('配置草稿')).toHaveValue('edited')
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    const search = screen.getByRole('textbox', { name: '搜索功能' })
+    fireEvent.change(search, { target: { value: '系统设置' } })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(screen.getByLabelText('配置草稿')).toHaveValue('edited')
+  })
+
   it('switches to adjacent menu items with horizontal touch gestures', () => {
     render(
       <AppearanceProvider initialPreference={{ theme: 'light', style: 'orbital' }}>
@@ -60,10 +197,11 @@ describe('AppShell mobile swipe navigation', () => {
     fireEvent.touchMove(workspace, { touches: [touch(1, 210, 286)] })
     expect(document.querySelector('.workspace__inner')).toHaveClass('workspace__inner--dragging')
     expect((document.querySelector('.workspace__inner') as HTMLElement).style.getPropertyValue('--page-drag-x')).toBe('-90px')
-    expect(Number(screen.getByRole('navigation', { name: '移动端导航' }).style.getPropertyValue('--mobile-active-index'))).toBeGreaterThan(3)
+    expect(mobile.querySelector('.lg-tab-bar')).toHaveAttribute('data-lifted')
+    expect(within(mobile).getByRole('link', { name: '活动' })).toHaveAttribute('data-preview')
     fireEvent.touchEnd(workspace, { changedTouches: [touch(1, 210, 286)], touches: [] })
     expect(screen.getByLabelText('当前路径')).toHaveTextContent('/settings')
-    expect(screen.getByRole('navigation', { name: '移动端导航' })).toHaveStyle({ '--mobile-active-index': '4' })
+    expect(within(screen.getByRole('navigation', { name: '移动端导航' })).getByRole('link', { name: '设置' })).toHaveAttribute('aria-current', 'page')
     expect(document.querySelector('.workspace__inner')).toHaveClass('workspace__inner--enter-next')
     expect(document.querySelector('.workspace__inner')).toHaveStyle({ '--page-enter-offset': '300px' })
 
@@ -71,9 +209,30 @@ describe('AppShell mobile swipe navigation', () => {
     fireEvent.touchMove(workspace, { touches: [touch(2, 190, 284)] })
     fireEvent.touchEnd(workspace, { changedTouches: [touch(2, 190, 284)], touches: [] })
     expect(screen.getByLabelText('当前路径')).toHaveTextContent('/activity')
-    expect(screen.getByRole('navigation', { name: '移动端导航' })).toHaveStyle({ '--mobile-active-index': '3' })
+    expect(within(screen.getByRole('navigation', { name: '移动端导航' })).getByRole('link', { name: '活动' })).toHaveAttribute('aria-current', 'page')
     expect(document.querySelector('.workspace__inner')).toHaveClass('workspace__inner--enter-previous')
     expect(document.querySelector('.workspace__inner')).toHaveStyle({ '--page-enter-offset': '-300px' })
+  })
+
+  it('场景-008-87：从设置向资源横滑半屏，取消后镜片复位，页面不切换', () => {
+    render(
+      <AppearanceProvider initialPreference={{ theme: 'dark', style: 'plain' }}>
+        <MemoryRouter initialEntries={['/settings']}>
+          <AppShell user={user} onLogout={vi.fn()}><CurrentPath /></AppShell>
+        </MemoryRouter>
+      </AppearanceProvider>,
+    )
+    const workspace = screen.getByRole('main')
+    const nav = screen.getByRole('navigation', { name: '移动端导航' })
+    fireEvent.touchStart(workspace, { touches: [touch(1, 300, 280)] })
+    fireEvent.touchMove(workspace, { touches: [touch(1, 105, 282)] })
+    expect(nav.querySelector('.lg-tab-bar')).toHaveAttribute('data-lifted')
+    expect(within(nav).getByRole('link', { name: '资源' })).toHaveAttribute('data-preview')
+    fireEvent.touchCancel(workspace)
+    expect(nav.querySelector('.lg-tab-bar')).not.toHaveAttribute('data-lifted')
+    expect(nav.querySelector('[data-preview]')).toBeNull()
+    expect(within(nav).getByRole('link', { name: '设置' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByLabelText('当前路径')).toHaveTextContent('/settings')
   })
 
   it('ignores vertical, edge and form-control gestures', () => {
@@ -134,11 +293,10 @@ describe('AppShell mobile swipe navigation', () => {
     expect(screen.getByLabelText('当前路径')).toHaveTextContent('/activity')
     expect(document.querySelector('.workspace__inner')).toHaveClass('workspace__inner--snapping')
     expect((document.querySelector('.workspace__inner') as HTMLElement).style.getPropertyValue('--page-drag-x')).toBe('0px')
-    expect(screen.getByRole('navigation', { name: '移动端导航' })).toHaveStyle({ '--mobile-active-index': '3' })
+    expect(within(screen.getByRole('navigation', { name: '移动端导航' })).getByRole('link', { name: '活动' })).toHaveAttribute('aria-current', 'page')
   })
 
-  it('场景-008-08：主题面板挂载到页面级弹层，不受侧栏裁切', () => {
-    localStorage.setItem('ops-sidebar', 'expanded')
+  it('场景-008-08：外观面板挂载到页面级弹层，关闭场景时保留明暗偏好', () => {
     render(
       <AppearanceProvider initialPreference={{ theme: 'light', style: 'orbital' }}>
         <MemoryRouter>
@@ -147,13 +305,19 @@ describe('AppShell mobile swipe navigation', () => {
       </AppearanceProvider>,
     )
 
-    const trigger = document.querySelector<HTMLButtonElement>('.appearance-control--sidebar .appearance-trigger')!
+    const trigger = screen.getByRole('button', { name: '外观设置' })
     fireEvent.click(trigger)
 
     const dialog = screen.getByRole('dialog', { name: '外观设置' })
     expect(dialog).toBeInTheDocument()
-    expect(dialog.closest('.sidebar')).toBeNull()
-    expect(dialog).toHaveClass('appearance-popover--sidebar')
+    expect(dialog.parentElement).toBe(document.body)
+    expect(dialog.querySelector(':scope > .lg-glass')).toHaveAttribute('aria-hidden', 'true')
+    expect(dialog.querySelectorAll('.lg-tab-lens')).toHaveLength(1)
+    const theme = document.documentElement.dataset.theme
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭场景' }))
+    expect(document.querySelector('.visual-hero')).toBeNull()
+    expect(document.documentElement.dataset.style).toBe('plain')
+    expect(JSON.parse(localStorage.getItem('sub2api-ops-appearance-v1')!)).toEqual({ theme, style: 'plain' })
   })
 
   it('场景-008-08：窄屏时将主题面板限制在视口内并允许自身滚动', () => {
@@ -176,7 +340,7 @@ describe('AppShell mobile swipe navigation', () => {
       </AppearanceProvider>,
     )
 
-    const trigger = document.querySelector<HTMLButtonElement>('.appearance-control--header .appearance-trigger')!
+    const trigger = screen.getByRole('button', { name: '外观设置' })
     fireEvent.click(trigger)
 
     expect(screen.getByRole('dialog', { name: '外观设置' })).toHaveStyle({
@@ -188,7 +352,7 @@ describe('AppShell mobile swipe navigation', () => {
 
   it('场景-008-09：切换深色后保存外观，并支持 Escape 关闭', () => {
     render(<AppearanceProvider initialPreference={{ theme: 'light', style: 'orbital' }}><MemoryRouter><AppShell user={user} onLogout={vi.fn()}><PageHeading title="账号与分组" /></AppShell></MemoryRouter></AppearanceProvider>)
-    fireEvent.click(document.querySelector<HTMLButtonElement>('.appearance-control--header .appearance-trigger')!)
+    fireEvent.click(screen.getByRole('button', { name: '外观设置' }))
     fireEvent.click(screen.getByRole('button', { name: '深色' }))
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(JSON.parse(localStorage.getItem('sub2api-ops-appearance-v1') ?? '{}')).toEqual({ theme: 'dark', style: 'orbital' })
@@ -215,9 +379,15 @@ describe('AppShell mobile swipe navigation', () => {
     expect(screen.getByLabelText('当前路径')).toHaveTextContent('/activity')
   })
 
-  it('场景-008-01：移动账户菜单展示身份并提供退出入口', () => {
+  it('场景-008-64：悬浮工具栏标记活动页面，账户菜单展示身份和退出入口', () => {
     const logout = vi.fn()
     render(<AppearanceProvider initialPreference={{ theme: 'light', style: 'orbital' }}><MemoryRouter><AppShell user={user} onLogout={logout}><CurrentPath /></AppShell></MemoryRouter></AppearanceProvider>)
+    const toolbar = within(screen.getByRole('navigation', { name: '主导航' }))
+    expect(toolbar.getAllByRole('link')).toHaveLength(6)
+    const resources = toolbar.getByRole('link', { name: '资源监控' })
+    fireEvent.click(resources)
+    expect(resources).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByLabelText('当前路径')).toHaveTextContent('/resources')
     fireEvent.click(screen.getByRole('button', { name: '账户菜单' }))
     expect(screen.getByRole('dialog', { name: '当前账户' })).toHaveTextContent(user.email)
     fireEvent.click(screen.getByRole('button', { name: '退出当前账号' }))
@@ -225,16 +395,23 @@ describe('AppShell mobile swipe navigation', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('场景-008-09：九套皮肤都可选择，场景与偏好同步更新', () => {
+  it('场景-008-09：九套皮肤都可选择，场景与偏好同步更新', async () => {
     render(<AppearanceProvider initialPreference={{ theme: 'dark', style: 'orbital' }}><MemoryRouter><AppShell user={user} onLogout={vi.fn()}><PageHeading title="运维总览" /></AppShell></MemoryRouter></AppearanceProvider>)
-    fireEvent.click(document.querySelector<HTMLButtonElement>('.appearance-control--header .appearance-trigger')!)
-    for (const [name, style] of [['日蚀', 'orbital'], ['流光', 'quantum'], ['磁流', 'ferrofluid'], ['光隧', 'lighttunnel'], ['极光', 'aurora'], ['潮汐', 'tidal'], ['奔月', 'moon'], ['星河爆炸', 'galaxy'], ['星云潮生', 'nebula']]) {
+    fireEvent.click(screen.getByRole('button', { name: '外观设置' }))
+    for (const [name, style] of [['日蚀', 'orbital'], ['流光', 'quantum'], ['极光', 'aurora'], ['鲲鹏化翼', 'kunpeng'], ['夸父逐日', 'kuafu'], ['鹊桥相会', 'qixi'], ['奔月', 'moon'], ['星河爆炸', 'galaxy'], ['星云潮生', 'nebula']]) {
       fireEvent.click(screen.getByRole('button', { name: `选择${name}皮肤` }))
       expect(document.documentElement.dataset.style).toBe(style)
-      expect(document.querySelector('.visual-hero')).toHaveAttribute('data-scene', style)
+      await waitFor(() => expect(document.querySelector('.visual-hero')).toHaveAttribute('data-scene', style))
       expect(JSON.parse(localStorage.getItem('sub2api-ops-appearance-v1')!)).toEqual({ theme: 'dark', style })
     }
     expect(document.querySelectorAll('.visual-hero')).toHaveLength(1)
+    const toggle = vi.fn()
+    window.addEventListener(SCENE_TOGGLE_EVENT, toggle)
+    const nebula = screen.getByRole('button', { name: '选择星云潮生皮肤' })
+    fireEvent.click(nebula)
+    fireEvent.click(nebula)
+    window.removeEventListener(SCENE_TOGGLE_EVENT, toggle)
+    expect(toggle).toHaveBeenCalledTimes(2)
   })
 
 })

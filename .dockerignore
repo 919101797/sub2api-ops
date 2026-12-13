@@ -1,4 +1,8 @@
 node_modules/
+liquid-glass-react/node_modules/
+liquid-glass-react/dist/
+liquid-glass-react/lab-dist/
+liquid-glass-react/storybook-static/
 dist/
 coverage/
 .artifacts/
@@ -7,6 +11,7 @@ coverage/
 !.env.example
 !.env.development.example
 config.json
+runtime-config/
 config.*.json
 !config.example.json
 data/

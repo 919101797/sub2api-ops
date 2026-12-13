@@ -12,6 +12,12 @@
 - 单元测试只在直接证明业务场景时带编号。
 - 不维护不可执行的 `.feature`；当前使用 Vitest、Testing Library 和 `jsdom`。
 
+## 玻璃控件
+
+在控制台目录先运行 `npm --prefix liquid-glass-react ci` 和 `npm ci`。首次直接调用 Vitest 前执行 `npm run glass:build`。常规类型检查、全量测试和网页构建会自动编译库。独立测试使用 `npm --prefix liquid-glass-react test`，完整矩阵见[组件库验收规格](../../liquid-glass-react/SPEC.md)。开发和独立回归可在组件库目录使用 [Storybook 镜像](../../liquid-glass-react/README.md#storybook-快速开始)。`npm run test:stories` 复用示例中的交互断言。光学变化另在实际浏览器核对，控制台的构建与运行不依赖 Storybook 服务。
+
+在桌面和窄屏滚动账号、审计页面，观察导航与筛选菜单的可读性。拖动导航和正文分别验证取消、反向和松手只跳转一次。复核设置开关、日期面板、外观和嵌套对话框的键盘行为。浏览器调试仅使用测试数据。
+
 ## Python 测试环境
 
 运行参数控制器使用 PyYAML；`npm test` 同时运行宿主机控制器测试。请使用已安装 PyYAML 的 Python 3 环境，或在本地创建独立环境：
@@ -28,12 +34,14 @@ python -m pip install PyYAML
 
 | 范围 | 命令 |
 | --- | --- |
-| 文件 | `npm test -- server/automation/engine.test.ts` |
-| 行 | `npx vitest run server/automation/engine.test.ts:49` |
-| 功能 | `npm test -- server/prompt-audit` |
+| 文件 | `npx vitest run server/automation/engine.test.ts` |
+| 场景 | `npx vitest run server/automation/engine.test.ts -t 场景-002-08` |
+| 功能 | `npx vitest run server/prompt-audit` |
 | 改动相关 | `npx vitest run --changed` |
 | 指定源码相关 | `npx vitest related --run server/automation/engine.ts` |
-| 全量 | `npm run typecheck && npm test && npm run build` |
+| 全量 | `npm run typecheck && npm test && python3 -m unittest discover -s deploy/resource-monitor && npm run build` |
+
+`npm test` 依次执行 Vitest、压缩代理和运行参数控制器测试。指定文件或场景时直接调用 Vitest，避免参数传给末尾的控制器测试。独立资源采样器的 Python 测试需单独运行。构建前会清空 `dist/`，保留已有产物时在隔离目录构建。
 
 `related` 只识别静态依赖；动态加载、Nginx、数据库和部署配置不能依赖它。
 

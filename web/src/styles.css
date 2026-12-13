@@ -8,8 +8,11 @@
 @import "./styles/settings.css";
 @import "./styles/login.css";
 @import "./styles/responsive.css";
+@import "./styles/accounts.css";
 @import "./styles/motion.css";
 @import "./styles/identity.css";
+@import "./styles/select.css";
+@import "./styles/glass.css";
 @import "./styles/eclipse.css";
 
 @import "./styles/cosmic.css";

@@ -5,30 +5,29 @@ import { eclipseDarkness } from './scenes/eclipseLighting'
 import { createSceneLighting } from './scenes/sceneLighting'
 import { drawMoon, drawGalaxy, drawNebula } from './scenes/cosmic'
 import { isCosmicStyle } from './scenes/cosmicMotion'
-import { createSceneInteraction } from './scenes/sceneInteraction'
+import { createSceneInteraction, onSceneControl } from './scenes/sceneInteraction'
 import { drawQuantum } from './scenes/quantum'
-import { drawAurora, drawTidal } from './scenes/landscapes'
+import { legendScenes } from './scenes/legends'
+import { isLegend } from './scenes/legendStory'
+import { storyEase } from './scenes/mythStory'
+import { drawAurora } from './scenes/landscapes'
 import { type MotionState, type Palette, type DrawScene } from './scenes/types'
-import { lazy, memo, Suspense, useEffect, useMemo, useRef } from 'react'
+import { memo, useEffect, useMemo, useRef } from 'react'
 
 import { useAppearance, type VisualStyle } from './Appearance'
 import { useReducedMotion } from './useReducedMotion'
-const ReactBitsScene = lazy(() => import('./ReactBitsScene').then((module) => ({ default: module.ReactBitsScene })))
-const isReactBitsStyle = (style: VisualStyle): style is 'ferrofluid' | 'lighttunnel' =>
-  style === 'ferrofluid' || style === 'lighttunnel'
 
-type CanvasStyle = Exclude<VisualStyle, 'ferrofluid' | 'lighttunnel'>
-
-const canvasScenes: Record<CanvasStyle, DrawScene> = {
+const canvasScenes: Record<VisualStyle, DrawScene> = {
+  ...legendScenes,
   orbital: drawOrbital,
   quantum: drawQuantum,
   aurora: drawAurora,
-  tidal: drawTidal,
   moon: drawMoon,
   galaxy: drawGalaxy,
   nebula: drawNebula,
 }
-const CANVAS_STYLES = new Set(Object.keys(canvasScenes))
+const FRAME_MS = 1000 / 60
+const MAX_LEGEND_PIXELS = 2_400_000
 const MAX_CANVAS_PIXELS = 1_600_000
 const MAX_PIXEL_RATIO = 1.25
 
@@ -38,9 +37,16 @@ function parseRgb(value: string, fallback: [number, number, number]): [number, n
 }
 
 export const VisualHero = memo(function VisualHero() {
+  const { style, resolvedTheme } = useAppearance()
+  return style === 'plain' ? null : <Scene style={style} resolvedTheme={resolvedTheme} />
+})
+
+function Scene({ style, resolvedTheme }: { style: VisualStyle; resolvedTheme: 'light' | 'dark' }) {
   const reducedMotion = useReducedMotion()
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const lastCanvas = useRef<HTMLCanvasElement | null>(null)
   const heroRef = useRef<HTMLDivElement>(null)
+  const { glassScene } = useAppearance()
   const drawOnceRef = useRef<(() => void) | null>(null)
   const boundsRef = useRef({ left: 0, top: 0, width: 0, height: 0 })
   const motionRef = useRef<MotionState>({
@@ -53,7 +59,6 @@ export const VisualHero = memo(function VisualHero() {
     eclipse: 0.46,
     sceneProgress: 0.16,
   })
-  const { style, resolvedTheme } = useAppearance()
   const interaction = useMemo(() => style === 'orbital' ? null : createSceneInteraction(style, reducedMotion), [style, reducedMotion])
 
   useEffect(() => {
@@ -70,6 +75,7 @@ export const VisualHero = memo(function VisualHero() {
 
     const setPointer = (event: PointerEvent) => {
       if (reducedMotion) return
+      if (onSceneControl(event)) { resetPointer(); return }
       const cachedBounds = boundsRef.current
       const bounds = cachedBounds.width > 0 && cachedBounds.height > 0 ? cachedBounds : canvas.getBoundingClientRect()
       if (bounds.width <= 0 || bounds.height <= 0) return
@@ -92,12 +98,6 @@ export const VisualHero = memo(function VisualHero() {
       drawOnceRef.current?.()
     }
 
-    const pressPointer = (event: PointerEvent) => {
-      if (reducedMotion) return
-      setPointer(event)
-      drawOnceRef.current?.()
-    }
-
     const releasePointer = (event: PointerEvent) => {
       if (event.pointerType === 'touch' || event.pointerType === 'pen') {
         motionRef.current.focus = false
@@ -114,16 +114,17 @@ export const VisualHero = memo(function VisualHero() {
     }
 
     window.addEventListener('pointermove', setPointer, { passive: true })
-    window.addEventListener('pointerdown', pressPointer, { passive: true })
+    window.addEventListener('pointerdown', setPointer, { passive: true })
     window.addEventListener('pointerup', releasePointer, { passive: true })
     window.addEventListener('pointercancel', releasePointer, { passive: true })
     window.addEventListener('pointerleave', resetPointer, { passive: true })
     window.addEventListener('blur', resetPointer)
     return () => {
       motionRef.current.focus = false
-      hero.dataset.eclipseTarget = 'partial'
+      delete hero.dataset.eclipseTarget
+      delete hero.dataset.eclipseProgress
       window.removeEventListener('pointermove', setPointer)
-      window.removeEventListener('pointerdown', pressPointer)
+      window.removeEventListener('pointerdown', setPointer)
       window.removeEventListener('pointerup', releasePointer)
       window.removeEventListener('pointercancel', releasePointer)
       window.removeEventListener('pointerleave', resetPointer)
@@ -132,18 +133,24 @@ export const VisualHero = memo(function VisualHero() {
   }, [style, reducedMotion])
 
   useEffect(() => {
-    if (!CANVAS_STYLES.has(style) || typeof CanvasRenderingContext2D === 'undefined') return
+    if (typeof CanvasRenderingContext2D === 'undefined') return
     const canvas = canvasRef.current
     if (!canvas) return
     const context = canvas.getContext('2d')
     if (!context) return
 
-    const scene = style as CanvasStyle
-    const cosmic = isCosmicStyle(scene) ? scene : null
-    let texturesReady = !cosmic
+    const scene = style
+    const legend = isLegend(scene)
+    // canvas 按主题重新挂载。旧画布脱离 DOM、停帧后仅用作换景的第一帧。
+    let previous = !reducedMotion && canvas !== lastCanvas.current ? lastCanvas.current : null
+    let elapsed = 0
+    lastCanvas.current = canvas
+    const cosmic = isCosmicStyle(scene)
+    const story = cosmic || legend ? scene : null
+    let texturesReady = !story
     const lighting = scene === 'orbital' ? createSceneLighting(document.documentElement, '--eclipse-darkness') : null
     let disposed = false
-    let lastPaint = 0
+    let nextPaint = 0
     let animationFrame = 0
     let running = false
     let width = 0
@@ -156,10 +163,10 @@ export const VisualHero = memo(function VisualHero() {
       width = Math.max(1, bounds.width)
       height = Math.max(1, bounds.height)
       boundsRef.current = { left: bounds.left, top: bounds.top, width, height }
-      const pixelBudgetRatio = Math.sqrt(MAX_CANVAS_PIXELS / Math.max(width * height, 1))
+      const pixelBudgetRatio = Math.sqrt((legend ? MAX_LEGEND_PIXELS : MAX_CANVAS_PIXELS) / Math.max(width * height, 1))
       const ratio = cosmic
         ? cosmicCanvasResolution(width, height, window.devicePixelRatio).ratio
-        : Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO, pixelBudgetRatio)
+        : Math.min(window.devicePixelRatio || 1, legend ? 2 : MAX_PIXEL_RATIO, pixelBudgetRatio)
       const pixelWidth = Math.floor(width * ratio)
       const pixelHeight = Math.floor(height * ratio)
       if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
@@ -167,12 +174,12 @@ export const VisualHero = memo(function VisualHero() {
         canvas.height = pixelHeight
       }
       context.setTransform(ratio, 0, 0, ratio, 0, 0)
-      context.imageSmoothingQuality = 'high'
+      context.imageSmoothingQuality = 'medium'
     }
 
     const drawFrame = (time: number) => {
       const motion = motionRef.current
-      const frameDelta = lastFrameTime > 0 ? Math.min(cosmic ? 80 : 42, Math.max(0, time - lastFrameTime)) : 16.67
+      const frameDelta = lastFrameTime > 0 ? Math.min(50, Math.max(0, time - lastFrameTime)) : FRAME_MS
       lastFrameTime = time
       sceneTime += frameDelta
       const eclipseTarget = reducedMotion
@@ -193,16 +200,36 @@ export const VisualHero = memo(function VisualHero() {
       } else {
         lighting?.update(eclipseDarkness(motion.eclipse) / 100, time)
         const hero = heroRef.current
-        if (hero) hero.dataset.eclipseProgress = motion.eclipse.toFixed(2)
-        motion.x += (motion.targetX - motion.x) * 0.075
-        motion.y += (motion.targetY - motion.y) * 0.075
+        const label = motion.eclipse.toFixed(3)
+        if (hero && hero.dataset.eclipseProgress !== label) hero.dataset.eclipseProgress = label
+        const follow = 1 - Math.exp(-frameDelta / 212)
+        motion.x += (motion.targetX - motion.x) * follow
+        motion.y += (motion.targetY - motion.y) * follow
         motion.energy = 0.2 + (1 - motion.eclipse) * 0.16
       }
       context.clearRect(0, 0, width, height)
+      if (!texturesReady) {
+        if (previous) context.drawImage(previous, 0, 0, width, height)
+        return
+      }
       context.save()
       context.globalCompositeOperation = 'source-over'
       canvasScenes[scene](context, motion, width, height, reducedMotion ? 0 : interaction ? motion.sceneProgress * 14_000 : sceneTime, palette)
       context.restore()
+      if (previous) {
+        const mix = storyEase(0, 580, elapsed)
+        context.save()
+        // 两幅画都有透明区。先衰减新画布，再按预乘透明度相加，避免天空提前透出。
+        context.globalAlpha = 1 - mix
+        context.globalCompositeOperation = 'destination-out'
+        context.fillRect(0, 0, width, height)
+        context.globalCompositeOperation = 'lighter'
+        context.drawImage(previous, 0, 0, width, height)
+        context.restore()
+        elapsed += frameDelta
+        if (mix === 1) previous = null
+      }
+      glassScene.present(canvas)
     }
 
     const computed = getComputedStyle(canvas)
@@ -216,10 +243,11 @@ export const VisualHero = memo(function VisualHero() {
 
     const tick = (time: number) => {
       if (!running) return
-      if (!interaction || time - lastPaint >= 1000 / 30 - 1) {
+      if (time >= nextPaint - 1) {
+        // 保留前一次的不足一帧余量，慢帧后跳过过期的时间点。
+        nextPaint = (time - nextPaint < FRAME_MS ? nextPaint : time) + FRAME_MS
         drawFrame(time)
-        lastPaint = time
-        if (interaction?.settled()) {
+        if (!previous && interaction?.settled()) {
           running = false
           animationFrame = 0
           return
@@ -229,8 +257,9 @@ export const VisualHero = memo(function VisualHero() {
     }
 
     const startAnimation = () => {
-      if (!texturesReady || reducedMotion || running || document.visibilityState === 'hidden' || interaction?.settled()) return
+      if (!texturesReady || reducedMotion || running || document.visibilityState === 'hidden' || (!previous && interaction?.settled())) return
       running = true
+      nextPaint = 0
       lastFrameTime = 0
       interaction?.resetClock()
       animationFrame = window.requestAnimationFrame(tick)
@@ -257,8 +286,8 @@ export const VisualHero = memo(function VisualHero() {
       }
     }
 
-    if (cosmic)
-      void prepareCosmicTextures(cosmic)
+    if (story)
+      void prepareCosmicTextures(story)
         .then(() => {
           if (!disposed) {
             texturesReady = true
@@ -268,7 +297,9 @@ export const VisualHero = memo(function VisualHero() {
           }
         })
         .catch(() => {
-          /* The app remains usable if a decorative asset cannot be decoded. */
+          if (disposed) return
+          previous = null
+          context.clearRect(0, 0, width, height)
         })
     resize()
     const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(handleResize)
@@ -281,6 +312,7 @@ export const VisualHero = memo(function VisualHero() {
     if (!reducedMotion) startAnimation()
     return () => {
       disposed = true
+      glassScene.present(null)
       lighting?.dispose()
       if (interaction) interaction.wake = null
       drawOnceRef.current = null
@@ -289,26 +321,19 @@ export const VisualHero = memo(function VisualHero() {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       stopAnimation()
     }
-  }, [resolvedTheme, style, reducedMotion, interaction])
+  }, [glassScene, resolvedTheme, style, reducedMotion, interaction])
 
-  const reactBitsStyle = isReactBitsStyle(style) ? style : null
   return (
     <div
       ref={heroRef}
       className="visual-hero"
-      data-renderer={reactBitsStyle ? 'react-bits' : 'native-canvas'}
+      data-renderer="native-canvas"
       data-scene={style}
       aria-hidden="true"
     >
       <div className="scene-depth" />
-      {reactBitsStyle ? (
-        <Suspense fallback={null}>
-          <ReactBitsScene key={style} style={reactBitsStyle} theme={resolvedTheme} interaction={interaction!} />
-        </Suspense>
-      ) : (
-        <canvas key={style} ref={canvasRef} />
-      )}
+      <canvas key={style} ref={canvasRef} />
       <div className="scene-veil" />
     </div>
   )
-})
+}

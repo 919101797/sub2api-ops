@@ -22,6 +22,14 @@ export class PromptAuditService {
   private enrichmentTimer?: NodeJS.Timeout
   private cleanupTimer?: NodeJS.Timeout
   private stopped = false
+  private counters = {accepted: 0, stored: 0, dropped: 0, failed: 0,
+    skipped: {size: 0, compressed: 0, invalid: 0, expired: 0}}
+
+  skip(reason: keyof typeof this.counters.skipped) { this.counters.skipped[reason]++ }
+  stats() {
+    return { http: {...this.counters, queued: this.queue.length, writing: this.activeWriters},
+      retentionPending: this.repository.retentionPending }
+  }
 
   constructor(
     private readonly repository: PromptAuditRepository,
@@ -45,18 +53,20 @@ export class PromptAuditService {
   enqueue(prompt: CapturedPrompt): boolean {
     const bytes = promptBytes(prompt)
     if (this.stopped || this.queue.length >= MAX_QUEUE_SIZE || this.queuedBytes + bytes > MAX_QUEUE_BYTES) {
+      this.counters.dropped++
       this.logger.warn({ requestId: prompt.requestId, queueDepth: this.queue.length, queuedBytes: this.queuedBytes }, '提示词审计队列已满，本条已丢弃')
       return false
     }
+    this.counters.accepted++
     this.queue.push(prompt)
     this.queuedBytes += bytes
     this.drain()
     return true
   }
 
-  async store(prompt: CapturedPrompt): Promise<void> {
+  async store(prompt: CapturedPrompt): Promise<boolean> {
     if (this.stopped) throw new Error('Prompt audit service is stopping')
-    await this.repository.insert(prompt)
+    return this.repository.insert(prompt)
   }
 
   private drain(): void {
@@ -65,7 +75,11 @@ export class PromptAuditService {
       this.queuedBytes -= promptBytes(prompt)
       this.activeWriters += 1
       void this.repository.insert(prompt)
-        .catch((error) => this.logger.error({ err: error, requestId: prompt.requestId }, '提示词审计记录写入失败'))
+        .then(stored => { if (stored) this.counters.stored++; else this.skip('expired') })
+        .catch(() => {
+          this.counters.failed++
+          this.logger.error({ requestId: prompt.requestId }, '提示词审计记录写入失败')
+        })
         .finally(() => {
           this.activeWriters -= 1
           this.drain()
@@ -74,11 +88,15 @@ export class PromptAuditService {
   }
 
   private async runEnrichment(): Promise<void> {
+    if (this.repository.retentionPending) {
+      try { await this.repository.retryRetention() }
+      catch { this.logger.error({}, '提示词审计留存清理尚未完成') }
+    }
     try {
       const updated = await this.repository.enrich()
       if (updated > 0) this.logger.info({ updated }, '提示词审计身份与风险结果已关联')
     } catch (error) {
-      this.logger.error({ err: error }, '提示词审计关联失败')
+      this.logger.error({}, '提示词审计关联失败')
     }
   }
 
@@ -87,7 +105,7 @@ export class PromptAuditService {
       const deleted = await this.repository.cleanup()
       if (deleted > 0) this.logger.info({ deleted }, '已清理过期提示词审计记录')
     } catch (error) {
-      this.logger.error({ err: error }, '提示词审计清理失败')
+      this.logger.error({}, '提示词审计清理失败')
     }
   }
 

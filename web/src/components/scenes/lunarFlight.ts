@@ -56,27 +56,32 @@ export function drawLunarVehicle(ctx: CanvasRenderingContext2D, image: HTMLImage
   ctx.translate(frame.traveler.x, frame.traveler.y)
   ctx.rotate(frame.angle)
   // Every part shares the crew cabin's original anchor; no replacement spacecraft appears later.
-  for (const side of [-1, 1]) {
+  const booster = 1 - moonEase(0.56, 0.65, progress)
+  if (booster > 0) for (const side of [-1, 1]) {
     ctx.save()
     ctx.translate(side * story.separation * length * 0.23, story.separation * length * 0.34)
     ctx.rotate(side * story.separation * 0.2)
-    ctx.globalAlpha *= 1 - moonEase(0.56, 0.65, progress)
+    ctx.globalAlpha *= booster
     exhaust(ctx, side * 105 * scale, 1190 * scale, 25 * scale, length * 0.38 * story.ignition * (1 - story.separation * 0.9), progress)
     const sourceX = side < 0 ? 0 : 576
     ctx.drawImage(image, sourceX, 0, 448, 1536, (sourceX - 512) * scale, -280 * scale, 448 * scale, length)
     ctx.restore()
   }
-  ctx.save()
-  ctx.translate(story.escape * length * 0.18, -story.escape * length * 0.35)
-  ctx.globalAlpha *= 1 - story.escape
-  ctx.drawImage(image, 448, 0, 128, 190, -64 * scale, -280 * scale, 128 * scale, 190 * scale)
-  ctx.restore()
-  ctx.save()
-  ctx.translate(0, story.core * length * 0.65)
-  ctx.globalAlpha *= 1 - story.core
-  exhaust(ctx, 0, 1190 * scale, 36 * scale, length * 0.56 * story.ignition * (1 - story.core), progress)
-  ctx.drawImage(image, 448, 850, 128, 686, -64 * scale, 570 * scale, 128 * scale, 686 * scale)
-  ctx.restore()
+  if (story.escape < 1) {
+    ctx.save()
+    ctx.translate(story.escape * length * 0.18, -story.escape * length * 0.35)
+    ctx.globalAlpha *= 1 - story.escape
+    ctx.drawImage(image, 448, 0, 128, 190, -64 * scale, -280 * scale, 128 * scale, 190 * scale)
+    ctx.restore()
+  }
+  if (story.core < 1) {
+    ctx.save()
+    ctx.translate(0, story.core * length * 0.65)
+    ctx.globalAlpha *= 1 - story.core
+    exhaust(ctx, 0, 1190 * scale, 36 * scale, length * 0.56 * story.ignition * (1 - story.core), progress)
+    ctx.drawImage(image, 448, 850, 128, 686, -64 * scale, 570 * scale, 128 * scale, 686 * scale)
+    ctx.restore()
+  }
   const deploy = moonEase(0.66, 0.76, progress)
   if (deploy > 0.001) {
     ctx.fillStyle = '#20394b'; ctx.strokeStyle = '#91acb9'; ctx.lineWidth = 0.7

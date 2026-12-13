@@ -2,7 +2,7 @@
 
 ## 运行环境
 
-使用 Node.js 24 LTS，最低 24.15.0；根目录 `.nvmrc` 可用于 `nvm use`。使用 npm 和已提交的 `package-lock.json`，首次安装执行 `npm ci`。GitHub Actions 同样使用 Node.js 24。
+使用 Node.js 24 LTS，最低 24.15.0；根目录 `.nvmrc` 可用于 `nvm use`。使用 npm 和已提交的 `package-lock.json`，首次安装执行 `npm --prefix liquid-glass-react ci` 和 `npm ci`。GitHub Actions 同样使用 Node.js 24。
 
 构建和自动化测试无需 Sub2API、数据库或任何真实凭据。运行完整应用则需要可访问的 Sub2API 和 PostgreSQL，并先完成[数据库准备](../operations/deployment.md#数据库准备)。仅启动 `server/test/mock-upstream.mjs` 不足以运行完整应用，它只实现部分测试用管理接口。
 
@@ -11,10 +11,12 @@
 从仓库根目录执行：
 
 ```bash
+npm --prefix liquid-glass-react ci
 npm ci
 cp -n .env.development.example .env
-cp -n config.example.json config.json
-chmod 600 .env config.json
+mkdir -p runtime-config
+cp -n config.example.json runtime-config/config.json
+chmod 600 .env runtime-config/config.json
 ```
 
 `cp -n` 保留已存在的配置。填写 `.env` 中所有 `replace-with-...` 值，使用[配置参考](../operations/configuration.md)生成密钥并核对数据库权限。示例配置关闭全部受管账号和峰谷策略；先保留关闭状态完成登录与数据读取验证，再配置自己的账号及分组。
@@ -28,9 +30,11 @@ NODE_OPTIONS='--env-file=.env' npm run dev
 Windows PowerShell：
 
 ```powershell
+npm --prefix liquid-glass-react ci
 npm ci
 if (!(Test-Path .env)) { Copy-Item .env.development.example .env }
-if (!(Test-Path config.json)) { Copy-Item config.example.json config.json }
+New-Item -ItemType Directory -Force runtime-config | Out-Null
+if (!(Test-Path runtime-config/config.json)) { Copy-Item config.example.json runtime-config/config.json }
 # 编辑 .env，填好凭据和生成的密钥后启动。
 $env:NODE_OPTIONS = '--env-file=.env'
 npm run dev

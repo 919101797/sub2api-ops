@@ -20,11 +20,11 @@ async function fixture() {
   const groups = [5, 13].map(id => ({ id, name: `Group ${id}`, rate_multiplier: 1, daily_limit_usd: null, weekly_limit_usd: 300, monthly_limit_usd: null }))
   const update = vi.spyOn(client, 'updateGroupWeeklyLimit').mockImplementation(async (group, limit) => { groups.find(g => g.id === group.id)!.weekly_limit_usd = limit; return { ...group, weekly_limit_usd: limit } })
   const input = { resetAt: 2000000000, usedPercent: 40, standardCostUsd: 400, estimatedCycleCapacityUsd: 1000, reserveUsd: 100, resetReady: true,
-    groups, subscriptions: [ { id: 1, user_id: 1, group_id: 5, status: 'active' as const, weekly_usage_usd: 100 }, { id: 2, user_id: 2, group_id: 13, status: 'active' as const, weekly_usage_usd: 50 } ] }
+    groups, subscriptions: [ { id: 1, user_id: 1, group_id: 5, status: 'active' as const, weekly_usage_usd: 300 }, { id: 2, user_id: 2, group_id: 13, status: 'active' as const, weekly_usage_usd: 300 } ] }
   const service = new QuotaRedistributor(client, store, () => config)
   return { config, input, groups, store, client, update, service, path }
 }
-it('场景-003-08/09/10：未用完即等额追加，只追加新增容量，消耗已发额度不重复', async () => {
+it('场景-003-09/10：未用授权为零时等额追加，只追加新增容量，消耗已发额度不重复', async () => {
   const f = await fixture()
   await f.service.run(f.config, f.input)
   expect(f.update.mock.calls.map(c => [c[0].id, c[1]])).toEqual([[5,466.66],[13,466.66]])
@@ -33,7 +33,7 @@ it('场景-003-08/09/10：未用完即等额追加，只追加新增容量，消
   expect(f.update).toHaveBeenCalledTimes(2)
   await f.service.run(f.config, { ...f.input, standardCostUsd: 500, usedPercent: 50 })
   expect(f.update).toHaveBeenCalledTimes(2)
-  await f.service.run(f.config, { ...f.input, estimatedCycleCapacityUsd: 1200, standardCostUsd: 600, usedPercent: 50 })
+  await f.service.run(f.config, { ...f.input, subscriptions: f.input.subscriptions.map(s=>({...s,weekly_usage_usd:400})), estimatedCycleCapacityUsd: 1200, standardCostUsd: 600, usedPercent: 50 })
   expect(f.groups.map(g => g.weekly_limit_usd)).toEqual([533.33,533.33])
   expect(f.store.snapshot().accounts.one!.redistribution!.rounds).toBe(2)
   expect(f.store.snapshot().accounts.one!.redistribution).toMatchObject({ committedCapacityUsd: 1099.99, unallocatedUsd: 0.01 })
@@ -62,14 +62,14 @@ it('场景-003-11/13：关闭、不足一美分、上游已满或重置未完成
   expect(f.store.snapshot().accounts.one!.redistribution!.message).toContain('重置')
   for (const group of f.groups) group.weekly_limit_usd = 300
   await f.service.run(f.config, { ...f.input, resetAt: f.input.resetAt + 604800, standardCostUsd: 700, usedPercent: 70,
-    subscriptions: f.input.subscriptions.map(s => ({ ...s, weekly_usage_usd: 0 })) })
+    subscriptions: f.input.subscriptions.map(s => ({ ...s, weekly_usage_usd: 300 })) })
   expect(f.store.snapshot().accounts.one!.redistribution).toMatchObject({ rounds: 1, totalAddedPerShareUsd: 66.66 })
   expect(f.groups.map(g => g.weekly_limit_usd)).toEqual([366.66,366.66])
 })
-it('场景-003-08：个人用量未知也按账号余额均分，不依赖成员触发', async () => {
+it('场景-003-08：个人用量未知时暂停追加', async () => {
   const f = await fixture()
   await f.service.run(f.config, { ...f.input, subscriptions: [{ ...f.input.subscriptions[0]!, weekly_usage_usd: Number.NaN }] })
-  expect(f.groups.map(g => g.weekly_limit_usd)).toEqual([466.66,466.66])
+  expect(f.update).not.toHaveBeenCalled()
 })
 
 it('场景-003-09/10：关闭重开、进程重启与估值回落后恢复不重复分配', async () => {
@@ -88,7 +88,7 @@ it('场景-003-09/10：关闭重开、进程重启与估值回落后恢复不重
 it('场景-003-10：新增容量已被消耗时只发当前余额，不在下一轮重复发放', async () => {
   const f = await fixture()
   await f.service.run(f.config, f.input)
-  const next = { ...f.input, estimatedCycleCapacityUsd: 1200, standardCostUsd: 1000, usedPercent: 85 }
+  const next = { ...f.input, subscriptions:f.input.subscriptions.map(s=>({...s,weekly_usage_usd:466.66})), estimatedCycleCapacityUsd: 1200, standardCostUsd: 1000, usedPercent: 85 }
   await f.service.run(f.config, next)
   await f.service.run(f.config, next)
   expect(f.groups.map(g => g.weekly_limit_usd)).toEqual([499.99,499.99])
@@ -120,4 +120,32 @@ it('场景-003-12：已发轮次或在途计划缺少容量水位时停止，不
   })
   await expect(f.service.run(f.config, f.input)).rejects.toThrow('容量水位')
   expect(f.update).toHaveBeenCalledTimes(calls)
+})
+
+it('场景-003-15：三人原授权已占满预算，不能再追加', async () => {
+  const f = await fixture()
+  f.input.subscriptions[0]!.weekly_usage_usd = 100
+  f.input.subscriptions[1]!.weekly_usage_usd = 50
+  f.input.subscriptions.push({ ...f.input.subscriptions[0]!, id: 3, weekly_usage_usd: 250 })
+  await f.service.run(f.config, f.input)
+  expect(f.update).not.toHaveBeenCalled()
+  expect(f.store.account('one')!.redistribution!.unallocatedUsd).toBe(0)
+})
+it('成员增加且预算不足时暂停未完成轮次', async () => {
+  const f = await fixture()
+  f.update.mockRejectedValueOnce(new Error('busy'))
+  await expect(f.service.run(f.config, f.input)).rejects.toThrow()
+  f.input.subscriptions.push({ ...f.input.subscriptions[0]!, id: 3, weekly_usage_usd: 0 })
+  await f.service.run(f.config, f.input)
+  expect(f.update).toHaveBeenCalledOnce()
+})
+
+it('场景-003-08：两人均未用完时仅追加扣除未用授权后的 50 美元，三份各 16.66', async () => {
+  const { input, config, service, groups, update } = await fixture()
+  input.subscriptions[0]!.weekly_usage_usd = 100
+  input.subscriptions[1]!.weekly_usage_usd = 50
+  await service.run(config, input)
+  expect(groups.map(group => group.weekly_limit_usd)).toEqual([316.66, 316.66])
+  await service.run(config, input)
+  expect(update).toHaveBeenCalledTimes(2)
 })

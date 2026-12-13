@@ -44,19 +44,25 @@ export function mythFrame(style: MythStyle, p: number, w: number, h: number) {
   }
 }
 
-// Every star follows the same uninterrupted gathering, unfurling and river path.
-export function creationDust(id: number, p: number) {
-  const seed = hash(id, 67), angle = hash(id, 123) * Math.PI * 2
-  const { gather, bloom, galaxy } = creationStory(p)
-  const radius = (0.16 + Math.sqrt(seed) * 0.72) * (1 - gather * 0.65) + bloom * (0.16 + seed * 0.62)
-  const turn = angle + gather * (0.35 + seed * 0.5) + bloom * 0.32
-  const emerging = { x: Math.cos(turn) * radius, y: Math.sin(turn) * radius * 0.65 }
-  const t = hash(id, 97)
-  const destination = {
+// 种子和银河落点在整场旅程内不变，只有聚散、旋转和视差随帧变化。
+export function dustSeed(id: number) {
+  const t = hash(id, 97), seed = hash(id, 67)
+  return {
+    seed, angle: hash(id, 123) * Math.PI * 2, radius: 0.16 + Math.sqrt(seed) * 0.72,
+    glow: hash(id, 41),
     x: (t - 0.7) * 3.6 + (hash(id, 79) - 0.5) * 0.25,
     y: 0.2 - t * 0.5 + Math.sin(t * Math.PI * 2) * 0.2 + (hash(id, 33) - 0.5) * 0.25,
   }
-  return { ...mix(emerging, destination, galaxy), glow: hash(id, 41) }
+}
+
+export function creationDust(grain: ReturnType<typeof dustSeed>, story: ReturnType<typeof creationStory>) {
+  const { gather, bloom, galaxy } = story
+  const radius = grain.radius * (1 - gather * 0.65) + bloom * (0.16 + grain.seed * 0.62)
+  const turn = grain.angle + gather * (0.35 + grain.seed * 0.5) + bloom * 0.32
+  return {
+    x: Math.cos(turn) * radius * (1 - galaxy) + grain.x * galaxy,
+    y: Math.sin(turn) * radius * 0.65 * (1 - galaxy) + grain.y * galaxy,
+  }
 }
 
 export function mendingSeam(t: number): StoryPoint {
@@ -74,23 +80,32 @@ export function mendingDestination(id: number): StoryPoint {
   const t = (id + 0.5) / 48, seam = mendingSeam(t)
   return { x: seam.x, y: seam.y + (hash(id, 192) - 0.5) * 0.1 }
 }
-export function mendingThread(id: number, t: number): StoryPoint {
-  const a = stonePoint(id), d = mendingDestination(id), k = 1 - t
-  const b = { x: a.x - 0.25 + hash(id, 43) * 0.4, y: a.y - 0.32 }
-  const c = { x: d.x + 0.18 * Math.sin(id), y: d.y - 0.26 }
-  return { x: k ** 3 * a.x + 3 * k * k * t * b.x + 3 * k * t * t * c.x + t ** 3 * d.x,
-    y: k ** 3 * a.y + 3 * k * k * t * b.y + 3 * k * t * t * c.y + t ** 3 * d.y }
+const threads = Array.from({ length: 48 }, (_, id) => {
+  const start = stonePoint(id), end = mendingDestination(id)
+  const first = { x: start.x - 0.25 + hash(id, 43) * 0.4, y: start.y - 0.32 }
+  const second = { x: end.x + 0.18 * Math.sin(id), y: end.y - 0.26 }
+  return { start, first, second, end }
+})
+
+// 用 de Casteljau 拆出已经织好的部分，光丝和星尘共用精确端点。
+export function mendingThread(id: number, t: number) {
+  const curve = threads[id]!
+  if (t === 1) return curve
+  const { start, first: b, second: c, end: d } = curve
+  const first = mix(start, b, t), mid = mix(b, c, t)
+  const second = mix(first, mid, t)
+  return { start, first, second, end: mix(second, mix(mid, mix(c, d, t), t), t) }
 }
 export function mendingStar(id: number, p: number) {
-  const t = (id + 0.5) / 48, seed = hash(id, 77), origin = mendingDestination(id)
+  const t = (id + 0.5) / 48, seed = hash(id, 77), origin = threads[id]!.end
   const fallen = { x: origin.x + 0.12 * Math.sin(id), y: origin.y + 0.28 + seed * 0.35 }
   const falling = mix(origin, fallen, storyEase(0, 0.18 + seed * 0.04, p))
   const collect = storyEase(0.14 + seed * 0.04, 0.34 + seed * 0.02, p)
-  const gathered = mix(falling, stonePoint(id), collect)
+  const gathered = mix(falling, threads[id]!.start, collect)
   const arrived = storyEase(0.44 + t * 0.2, 0.62 + t * 0.22, p)
-  const threaded = mendingThread(id, arrived)
-  const point = mix(gathered, threaded, collect)
+  const thread = mendingThread(id, arrived)
+  const point = mix(gathered, thread.end, collect)
   const release = storyEase(0.8, 1, p) * arrived
   return { x: point.x + (hash(id, 81) - 0.5) * 0.25 * release,
-    y: point.y + (hash(id, 98) - 0.5) * 0.48 * release, arrived }
+    y: point.y + (hash(id, 98) - 0.5) * 0.48 * release, arrived, thread }
 }

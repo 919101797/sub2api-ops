@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { writeAtomicJson } from './atomic-json.js'
 
 import type {
   AccountConfig,
   AccountRuntime,
   AuditEvent,
   EventSeverity,
-  JobKind,
   JobRuntime,
   PersistedState,
 } from '../shared/contracts.js'
@@ -18,7 +17,7 @@ function nowIso(): string {
   return new Date().toISOString()
 }
 
-function initialJob(kind: JobKind): JobRuntime {
+function initialJob(kind: JobRuntime['kind']): JobRuntime {
   return {
     kind,
     health: 'idle',
@@ -58,11 +57,25 @@ export class StateStore {
         throw new Error(`Unsupported state version: ${String(parsed.version)}`)
       }
       this.state = parsed
+      for (const job of Object.values(parsed.jobs)) {
+        if (job.running) {
+          job.running = false
+          job.health = 'degraded'
+          job.message = '上次执行中断，等待重新检查'
+        }
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         throw error
       }
       await this.persist(this.state)
+    }
+    const history = this.path + '.events'
+    try {
+      this.state.events = JSON.parse(await readFile(history, 'utf8')) as AuditEvent[]
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      await writeAtomicJson(history, this.state.events)
     }
   }
 
@@ -70,18 +83,41 @@ export class StateStore {
     return clone(this.state)
   }
 
-  async update(mutator: (draft: PersistedState) => void | Promise<void>): Promise<PersistedState> {
-    let result = this.snapshot()
-    this.queue = this.queue.then(async () => {
-      const draft = this.snapshot()
+  account(key: string) {
+    return clone(this.state.accounts[key])
+  }
+
+  resetCreditUse(accountId: number) {
+    return clone(this.state.resetCreditUses?.[accountId])
+  }
+
+  jobs() { return clone(this.state.jobs) }
+  get restoreIdle() { return this.state.restoreIdle === true }
+  get storageError() { return this.failed || this.eventsFailed }
+  private eventsFailed = false
+  private failed = false
+
+  private enqueue(task: () => Promise<void>) {
+    const pending = this.queue.then(task)
+    this.queue = pending.catch(() => undefined)
+    return pending
+  }
+
+  async update(mutator: (draft: Omit<PersistedState, 'events'>) => void | Promise<void>): Promise<void> {
+    return this.enqueue(async () => {
+      const {events, ...state} = this.state
+      const draft = clone(state)
       await mutator(draft)
       draft.updatedAt = nowIso()
-      this.state = draft
-      await this.persist(draft)
-      result = clone(draft)
+      try {
+        await this.persist(draft)
+        this.state = {...draft, events}
+        this.failed = false
+      } catch (error) {
+        this.failed = true
+        throw error
+      }
     })
-    await this.queue
-    return result
   }
 
   async ensureAccounts(accounts: AccountConfig[]): Promise<void> {
@@ -93,7 +129,8 @@ export class StateStore {
         }
       }
       for (const account of accounts) {
-        const current = draft.accounts[account.key]
+        const previous = draft.accounts[account.key]
+        const current = previous?.email === account.email ? previous : undefined
         draft.accounts[account.key] = {
           key: account.key,
           email: account.email,
@@ -127,9 +164,16 @@ export class StateStore {
       ...(input.accountKey ? { accountKey: input.accountKey } : {}),
       ...(input.details ? { details: input.details } : {}),
     }
-    await this.update((draft) => {
-      draft.events.unshift(event)
-      draft.events = draft.events.slice(0, MAX_EVENTS)
+    await this.enqueue(async () => {
+      const events = [event, ...this.state.events].slice(0, MAX_EVENTS)
+      try {
+        await writeAtomicJson(this.path + '.events', events)
+        this.state.events = events
+        this.eventsFailed = false
+      } catch (error) {
+        this.eventsFailed = true
+        throw error
+      }
     })
     return event
   }
@@ -144,11 +188,11 @@ export class StateStore {
     })
   }
 
-  async startJob(kind: JobKind, manual: boolean): Promise<string> {
+  async startJob(kind: JobRuntime['kind'], manual: boolean): Promise<string> {
     const startedAt = nowIso()
     await this.update((draft) => {
       draft.jobs[kind] = {
-        ...draft.jobs[kind],
+        ...(draft.jobs[kind] ?? initialJob(kind)),
         kind,
         health: 'running',
         running: true,
@@ -159,16 +203,17 @@ export class StateStore {
     return startedAt
   }
 
-  async finishJob(kind: JobKind, startedAt: string, failures: number, message: string): Promise<void> {
+  async finishJob(kind: JobRuntime['kind'], startedAt: string, failures: number, message: string): Promise<void> {
     const completedAt = nowIso()
     const duration = Math.max(0, Date.parse(completedAt) - Date.parse(startedAt))
     await this.update((draft) => {
       draft.jobs[kind] = {
-        ...draft.jobs[kind],
+        ...(draft.jobs[kind] ?? initialJob(kind)),
         kind,
         health: failures > 0 ? 'degraded' : 'healthy',
         running: false,
         lastCompletedAt: completedAt,
+        ...(failures ? {} : {lastSuccessAt: completedAt}),
         lastDurationMs: duration,
         failures,
         message,
@@ -176,17 +221,13 @@ export class StateStore {
     })
   }
 
-  async setNextRun(kind: JobKind, nextRunAt: string): Promise<void> {
+  async setNextRun(kind: JobRuntime['kind'], nextRunAt: string): Promise<void> {
     await this.update((draft) => {
-      draft.jobs[kind].nextRunAt = nextRunAt
+      (draft.jobs[kind] ??= initialJob(kind)).nextRunAt = nextRunAt
     })
   }
 
-  private async persist(value: PersistedState): Promise<void> {
-    const directory = dirname(this.path)
-    await mkdir(directory, { recursive: true })
-    const tempPath = join(directory, `.${randomUUID()}.tmp`)
-    await writeFile(tempPath, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
-    await rename(tempPath, this.path)
+  private async persist(value: Omit<PersistedState, 'events'>): Promise<void> {
+    await writeAtomicJson(this.path, value)
   }
 }

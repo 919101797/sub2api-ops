@@ -11,8 +11,9 @@ import type {
   ServiceConfig,
 } from '../../shared/contracts.js'
 import { freshRedistribution, QuotaRedistributor } from './redistribution.js'
-import type { AdminGroup, UserSubscription } from '../sub2api-client.js'
-import { Sub2ApiClient } from '../sub2api-client.js'
+import { planResetCredit, useResetCredit } from './reset-credit.js'
+import type { AdminGroup, OpenAIQuota, UserSubscription } from '../sub2api-client.js'
+import { Sub2ApiClient, Sub2ApiError } from '../sub2api-client.js'
 import { StateStore } from '../store.js'
 import type { UserLimitState } from '../user-limits.js'
 import {
@@ -60,6 +61,9 @@ function stableCapacityEstimate(source: Partial<StableCapacityEstimate> | undefi
 }
 
 export class AutomationEngine {
+  revision: string = randomUUID()
+  private generation = 0
+  private resetCreditCheckAt = Infinity
   private config: ServiceConfig
   private timers: Partial<Record<JobKind, NodeJS.Timeout>> = {}
   private running: Record<JobKind, boolean> = { reset: false, capacity: false }
@@ -84,33 +88,91 @@ export class AutomationEngine {
 
   async initialize(): Promise<void> {
     await this.store.ensureAccounts(this.config.accounts)
+    // 进程可能在登记恢复意图后、保存关闭配置前中断，以已落盘的开关为准。
+    if (this.config.userConcurrencySchedule.enabled && this.store.restoreIdle) {
+      await this.store.update(draft => { delete draft.restoreIdle })
+    }
+  }
+
+  jobs(now = Date.now()) {
+    const jobs = this.store.jobs()
+    if (!this.config.userConcurrencySchedule.enabled && !this.store.restoreIdle) delete jobs.concurrency
+    return Object.values(jobs).map(job => {
+      const interval = job.kind === 'concurrency' ? USER_CONCURRENCY_INTERVAL_MS
+        : (job.kind === 'reset' ? this.config.resetSync : this.config.capacitySync).intervalSeconds * 1000
+      const due = job.running ? job.lastStartedAt : job.nextRunAt
+      if (due && now > Date.parse(due) + interval) {
+        job.health = 'degraded'
+        job.message = job.running ? '运行超时，等待任务结束' : '已逾期，等待任务执行'
+      } else if (job.failures || (job.kind === 'concurrency' && this.store.restoreIdle)) job.health = 'degraded'
+      return job
+    })
   }
 
   start(): void {
     this.stop()
     this.schedule('reset', 0)
     this.schedule('capacity', 1_500)
-    if (this.config.userConcurrencySchedule.enabled) this.scheduleUserConcurrency(3_000)
+    if (this.config.userConcurrencySchedule.enabled || this.store.restoreIdle) this.scheduleUserConcurrency(3_000)
   }
 
   stop(): void {
+    this.generation++
     for (const timer of Object.values(this.timers)) clearTimeout(timer)
     this.timers = {}
     if (this.userConcurrencyTimer) clearTimeout(this.userConcurrencyTimer)
     this.userConcurrencyTimer = undefined
   }
 
-  async replaceConfig(config: ServiceConfig): Promise<void> {
+  async replaceConfig(config: ServiceConfig, expectedRevision = this.revision,
+    afterSave?: (previous: ServiceConfig) => Promise<void>): Promise<string | undefined> {
+    const warnings: string[] = []
     await this.writeConfig(async () => {
+      if (expectedRevision !== this.revision) throw new Sub2ApiError('配置已变化，请重新加载并核对草稿', 409)
       const next = structuredClone(config)
-      const restoreDefault = this.config.userConcurrencySchedule.enabled && !next.userConcurrencySchedule.enabled
-      await this.persistConfig(next)
+      const previous = this.config
+      for (const current of previous.accounts) {
+        const target = next.accounts.find(account => account.key === current.key)
+        const state = this.store.account(current.key)
+        const changed = !target || current.email !== target.email || current.enabled !== target.enabled
+          || current.targetGroupIds.length !== target.targetGroupIds.length
+          || current.targetGroupIds.some(id => !target.targetGroupIds.includes(id))
+        if (changed && (state?.reset.pendingEvent || state?.redistribution?.pending || this.accountQueues.has(current.key))) {
+          throw new Sub2ApiError(current.label + ' 仍有未完成任务，暂不能变更账号或目标组', 409)
+        }
+        if (state?.reset.pendingEvent && target?.redistributionEnabled && !current.redistributionEnabled) {
+          throw new Sub2ApiError('重置未完成，暂不能开启再均分', 409)
+        }
+      }
+      const restoreDefault = previous.userConcurrencySchedule.enabled && !next.userConcurrencySchedule.enabled
+      if (restoreDefault) {
+        await this.userConcurrencyQueue
+        await this.store.update(draft => { draft.restoreIdle = true })
+      }
+      try {
+        await this.persistConfig(next)
+      } catch (error) {
+        if (restoreDefault) await this.store.update(draft => { delete draft.restoreIdle })
+        throw error
+      }
       this.stop()
       this.config = next
-      await this.store.ensureAccounts(next.accounts)
-      if (restoreDefault) await this.runUserConcurrency(new Date(), true)
-      this.start()
+      this.revision = randomUUID()
+      this.client.setTimeoutSeconds(next.resetSync.requestTimeoutSeconds)
+      try {
+        await this.store.ensureAccounts(next.accounts)
+        if (next.userConcurrencySchedule.enabled && this.store.restoreIdle) {
+          await this.store.update(draft => { delete draft.restoreIdle })
+        }
+        if (restoreDefault) {
+          try { await this.runUserConcurrency(new Date(), true) }
+          catch { warnings.push('配置已保存，闲时限制恢复未完成，将自动重试') }
+        }
+        try { await afterSave?.(previous) }
+        catch { warnings.push('配置已保存，审计留存清理未完成，将自动重试') }
+      } finally { this.start() }
     })
+    return warnings.join('。') || undefined
   }
 
   private writeConfig(task: () => Promise<void>): Promise<void> {
@@ -127,27 +189,53 @@ export class AutomationEngine {
       next.accounts.find(account => account.key === key)!.redistributionEnabled = false
       await this.persistConfig(next)
       this.config = next
+      this.revision = randomUUID()
       await this.store.addEvent({ category: 'configuration', severity: 'info', accountKey: key,
         summary: `${current.label}：进入新周期，已自动关闭余量再均分` })
     })
   }
 
   async runUserConcurrency(at = new Date(), forceDefault = false): Promise<void> {
-    const task = this.userConcurrencyQueue.then(() => this.reconcileUserConcurrency(at, forceDefault))
+    const task = this.userConcurrencyQueue.then(async () => {
+      const restore = forceDefault || (!this.config.userConcurrencySchedule.enabled && this.store.restoreIdle)
+      if (!restore && !this.config.userConcurrencySchedule.enabled) return
+      const started = await this.store.startJob('concurrency', false)
+      try {
+        await this.reconcileUserConcurrency(at, restore)
+        if (this.store.restoreIdle && restore) {
+          await this.store.update(draft => { delete draft.restoreIdle })
+        }
+        await this.store.finishJob('concurrency', started, 0, '用户限制已校准')
+      } catch (error) {
+        await this.store.finishJob('concurrency', started, 1, errorMessage(error))
+        throw error
+      }
+    })
     this.userConcurrencyQueue = task.catch(() => undefined)
     return task
+  }
+
+  tryRun(kind: JobKind, onError: (error: unknown) => void): boolean {
+    if (this.running[kind]) return false
+    void this.run(kind, true).catch(onError)
+    return true
   }
 
   async run(kind: JobKind, manual = false): Promise<void> {
     if (this.running[kind]) throw new Error(`${kind === 'reset' ? '重置' : '容量'}任务正在执行`)
     this.running[kind] = true
-    const startedAt = await this.store.startJob(kind, manual)
+    if (kind === 'reset') this.resetCreditCheckAt = Infinity
+    let subscriptions: Promise<UserSubscription[]> | undefined
+    const readSubscriptions = () => subscriptions ??= this.client.activeSubscriptions(
+      this.config.accounts.filter(account => account.enabled).flatMap(account => account.targetGroupIds),
+    )
     let failures = 0
     let processed = 0
     try {
+      const startedAt = await this.store.startJob(kind, manual)
       for (const account of this.config.accounts.filter((item) => item.enabled)) {
         try {
-          await this.syncAccount(account.key, kind)
+          await this.syncAccount(account.key, kind, readSubscriptions)
           processed += 1
         } catch (error) {
           failures += 1
@@ -165,22 +253,28 @@ export class AutomationEngine {
           })
         }
       }
-    } finally {
-      this.running[kind] = false
       const message = failures > 0
         ? `完成 ${processed} 个账号，${failures} 个失败`
         : `已检查 ${processed} 个账号`
       await this.store.finishJob(kind, startedAt, failures, message)
-    }
+      if (manual && kind === 'reset' && this.timers.reset && Number.isFinite(this.resetCreditCheckAt)) {
+        const nextRun = this.store.jobs().reset.nextRunAt
+        if (nextRun && this.resetCreditCheckAt < Date.parse(nextRun)) {
+          clearTimeout(this.timers.reset)
+          this.schedule('reset', this.config.resetSync.intervalSeconds * 1_000)
+        }
+      }
+    } finally { this.running[kind] = false }
   }
 
-  private async syncAccount(key: string, kind: JobKind): Promise<void> {
+  private async syncAccount(key: string, kind: JobKind, readSubscriptions: () => Promise<UserSubscription[]>): Promise<void> {
+    await this.configWrites
     const previous = this.accountQueues.get(key) ?? Promise.resolve()
     const task = previous.catch(() => undefined).then(async () => {
       const account = this.config.accounts.find(item => item.key === key)
       if (!account?.enabled) return
       if (kind === 'reset') await this.syncReset(account)
-      else await this.syncCapacity(account)
+      else await this.syncCapacity(account, readSubscriptions)
     })
     this.accountQueues.set(key, task)
     try { await task }
@@ -191,22 +285,28 @@ export class AutomationEngine {
     const intervalSeconds = kind === 'reset'
       ? this.config.resetSync.intervalSeconds
       : this.config.capacitySync.intervalSeconds
-    const nextRunAt = new Date(Date.now() + delayMs).toISOString()
-    void this.store.setNextRun(kind, nextRunAt)
+    const now = Date.now()
+    if (kind === 'reset') delayMs = Math.min(delayMs, Math.max(0, this.resetCreditCheckAt - now))
+    const nextRunAt = new Date(now + delayMs).toISOString()
+    const generation = this.generation
+    void this.store.setNextRun(kind, nextRunAt).catch(() => console.error("无法保存计划时间"))
     this.timers[kind] = setTimeout(() => {
       void this.run(kind).catch((error) => {
         console.error(`[${kind}]`, error)
-      }).finally(() => this.schedule(kind, intervalSeconds * 1_000))
+      }).finally(() => { if (generation === this.generation) this.schedule(kind, intervalSeconds * 1_000) })
     }, delayMs)
   }
 
   private scheduleUserConcurrency(delayMs: number): void {
-    if (!this.config.userConcurrencySchedule.enabled) return
+    if (!this.config.userConcurrencySchedule.enabled && !this.store.restoreIdle) return
+    const generation = this.generation
+    void this.store.setNextRun('concurrency', new Date(Date.now() + delayMs).toISOString())
+      .catch(() => console.error('无法保存峰谷计划时间'))
     this.userConcurrencyTimer = setTimeout(() => {
       void this.runUserConcurrency().catch((error) => {
         console.error('[concurrency]', error)
       }).finally(() => {
-        if (this.config.userConcurrencySchedule.enabled) {
+        if (generation === this.generation) {
           this.scheduleUserConcurrency(USER_CONCURRENCY_INTERVAL_MS)
         }
       })
@@ -238,24 +338,14 @@ export class AutomationEngine {
       }
       if (peakUserIds.length === 0 && defaultUserIds.length === 0 && exemptUserIds.length === 0) return
 
-      if (peakUserIds.length > 0) {
-        await this.client.batchSetUserLimits(peakUserIds, {
-          concurrency: schedule.peakConcurrency,
-          rpmLimit: schedule.peakRpm,
-        })
+      const applyLimits = async (ids: number[], concurrency: number, rpmLimit: number) => {
+        if (!ids.length) return
+        const affected = await this.client.batchSetUserLimits(ids, { concurrency, rpmLimit })
+        if (affected !== ids.length) throw new Error('计划更新 ' + ids.length + ' 人，实际 ' + affected + ' 人，等待重新核对')
       }
-      if (defaultUserIds.length > 0) {
-        await this.client.batchSetUserLimits(defaultUserIds, {
-          concurrency: schedule.idleConcurrency,
-          rpmLimit: schedule.idleRpm,
-        })
-      }
-      if (exemptUserIds.length > 0) {
-        await this.client.batchSetUserLimits(exemptUserIds, {
-          concurrency: schedule.idleConcurrency,
-          rpmLimit: 0,
-        })
-      }
+      await applyLimits(peakUserIds, schedule.peakConcurrency, schedule.peakRpm)
+      await applyLimits(defaultUserIds, schedule.idleConcurrency, schedule.idleRpm)
+      await applyLimits(exemptUserIds, schedule.idleConcurrency, 0)
       await this.store.addEvent({
         severity: 'success',
         category: 'concurrency',
@@ -285,9 +375,10 @@ export class AutomationEngine {
   }
 
   private async resolveAccount(config: AccountConfig): Promise<number> {
-    const state = this.store.snapshot().accounts[config.key]
-    if (state?.accountId) return state.accountId
-    const account = await this.client.resolveOpenAIAccount(config.email)
+    const state = this.store.account(config.key)
+    if (state?.email !== config.email) throw new Error('账号状态与配置不一致，暂停任务')
+    if (state.accountId) return state.accountId
+    const account = await this.client.resolveOpenAIAccount(config.email, this.revision + ':' + config.key)
     await this.store.updateAccount(config.key, (draft) => {
       draft.accountId = account.id
       draft.resolvedAt = nowIso()
@@ -295,8 +386,7 @@ export class AutomationEngine {
     return account.id
   }
 
-  private async observeQuota(accountId: number): Promise<QuotaObservation> {
-    const quota = await this.client.openAIQuota(accountId)
+  private quotaObservation(quota: OpenAIQuota): QuotaObservation {
     const window = quota.rate_limit?.primary_window
     if (!window || !Number.isFinite(window.used_percent) || !Number.isFinite(window.reset_at)) {
       throw new Error('上游未返回可用的周限窗口')
@@ -311,13 +401,40 @@ export class AutomationEngine {
 
   private async syncReset(config: AccountConfig): Promise<void> {
     const accountId = await this.resolveAccount(config)
-    const currentState = this.store.snapshot().accounts[config.key]
+    const currentState = this.store.account(config.key)
     if (currentState?.reset.pendingEvent) {
-      await this.completeReset(config, currentState.reset.pendingEvent)
+      const event = currentState.reset.pendingEvent
+      if (event.inFlight !== undefined) throw new Error('请核对订阅 ' + event.inFlight + ' 的上游重置结果')
+      const remaining = event.targetSubscriptionIds.filter(id => !event.completedSubscriptionIds.includes(id))
+      if (remaining.length) {
+        const active = await this.client.activeSubscriptions(config.targetGroupIds)
+        if (remaining.some(id => !active.some(item => item.id === id && config.targetGroupIds.includes(item.group_id)))) {
+          throw new Error('重置目标已变化，请核对订阅归属')
+        }
+      }
+      await this.completeReset(config, event)
     }
 
-    const observation = await this.observeQuota(accountId)
-    const resetState = this.store.snapshot().accounts[config.key]?.reset
+    const quota = await this.client.openAIQuota(accountId)
+    await this.syncResetWindow(config, this.quotaObservation(quota))
+
+    const plan = planResetCredit(quota.rate_limit_reset_credits, this.config.resetSync, accountId, this.store)
+    if (!plan) return
+    this.resetCreditCheckAt = Math.min(this.resetCreditCheckAt, plan.nextCheckAt)
+    const { expiresAt } = plan
+    if (expiresAt === undefined) return
+    // 消耗性操作前重新核对邮箱，不能只依赖上次解析缓存的账号 ID。
+    const target = await this.client.resolveOpenAIAccount(config.email, this.revision + ':' + config.key)
+    if (target.id !== accountId) throw new Error('OpenAI 账号绑定已变化，未使用重置卡')
+    await this.writeConfig(async () => {
+      const settings = this.config.resetSync
+      if (!settings.autoUseResetCredit || expiresAt - Date.now() > settings.resetCreditLeadMinutes * 60_000) return
+      await useResetCredit(config, accountId, expiresAt, this.client, this.store)
+    })
+  }
+
+  private async syncResetWindow(config: AccountConfig, observation: QuotaObservation): Promise<void> {
+    const resetState = this.store.account(config.key)?.reset
     const previous = resetState?.observation
     if (!previous) {
       await this.store.updateAccount(config.key, (draft) => {
@@ -341,6 +458,7 @@ export class AutomationEngine {
       this.config.resetSync.resetAtToleranceSeconds,
       this.config.resetSync.usageDropTolerancePercent,
     )) {
+      if (!isSameResetWindow(previous.resetAt, observation.resetAt, this.config.resetSync.resetAtToleranceSeconds)) return
       await this.store.updateAccount(config.key, (draft) => {
         draft.reset.observation = observation
         this.clearError(draft, 'reset')
@@ -358,7 +476,7 @@ export class AutomationEngine {
     await this.finalizeCycle(config.key, previous, config.shareCount)
 
     const subscriptions = await this.client.activeSubscriptions(config.targetGroupIds)
-    const redistribution = this.store.snapshot().accounts[config.key]?.redistribution
+    const redistribution = this.store.account(config.key)?.redistribution
     const event: PendingResetEvent = {
       id: randomUUID(),
       detectedAt: nowIso(),
@@ -382,6 +500,20 @@ export class AutomationEngine {
     await this.completeReset(config, event)
   }
 
+  async confirmReset(key: string, eventId: string, subscriptionId: number, decision: 'completed' | 'retry', actor: string) {
+    if (!this.config.accounts.some(item => item.key === key)) throw new Sub2ApiError('账号不存在', 404)
+    if (this.accountQueues.has(key)) throw new Sub2ApiError('账号任务正在运行，请稍后核对', 409)
+    await this.store.updateAccount(key, account => {
+      const event = account.reset.pendingEvent
+      if (event?.id !== eventId || event.inFlight !== subscriptionId) throw new Sub2ApiError('待核对记录已变化', 409)
+      if (decision === 'completed') event.completedSubscriptionIds.push(subscriptionId)
+      delete event.inFlight
+    })
+    await this.store.addEvent({ severity: 'warning', category: 'reset', accountKey: key,
+      summary: actor + ' 已核对订阅 ' + subscriptionId + (decision === 'completed' ? ' 已重置' : ' 未执行，允许下轮重试'),
+      details: { eventId, subscriptionId, decision } })
+  }
+
   private async completeReset(config: AccountConfig, event: PendingResetEvent): Promise<void> {
     await this.disableRedistributionForReset(config.key)
     if (event.restoreRedistributionLimits) {
@@ -397,10 +529,25 @@ export class AutomationEngine {
     const completed = new Set(event.completedSubscriptionIds)
     for (const subscriptionId of event.targetSubscriptionIds) {
       if (completed.has(subscriptionId)) continue
-      await this.client.resetSubscriptionWeekly(subscriptionId)
+      await this.store.updateAccount(config.key, draft => {
+        const pending = draft.reset.pendingEvent
+        if (pending?.id !== event.id || pending.inFlight !== undefined) throw new Error('重置进度已变化')
+        pending.inFlight = subscriptionId
+      })
+      try { await this.client.resetSubscriptionWeekly(subscriptionId) }
+      catch (error) {
+        if (error instanceof Sub2ApiError && [400, 401, 403, 404, 422].includes(error.status)) {
+          await this.store.updateAccount(config.key, draft => {
+            if (draft.reset.pendingEvent?.id === event.id) delete draft.reset.pendingEvent.inFlight
+          })
+          throw error
+        }
+        throw new Error('重置回执不明，请核对订阅 ' + subscriptionId)
+      }
       completed.add(subscriptionId)
       await this.store.updateAccount(config.key, (draft) => {
         if (draft.reset.pendingEvent?.id === event.id) {
+          delete draft.reset.pendingEvent.inFlight
           draft.reset.pendingEvent.completedSubscriptionIds = [...completed]
         }
       })
@@ -498,19 +645,23 @@ export class AutomationEngine {
     })
   }
 
-  private async syncCapacity(config: AccountConfig): Promise<void> {
+  private async syncCapacity(config: AccountConfig, readSubscriptions: () => Promise<UserSubscription[]>): Promise<void> {
     const accountId = await this.resolveAccount(config)
     const [observation, usage, subscriptions] = await Promise.all([
-      this.observeQuota(accountId),
+      this.client.openAIQuota(accountId).then(quota => this.quotaObservation(quota)),
       this.client.accountUsage(accountId),
-      this.client.activeSubscriptions(config.targetGroupIds),
+      readSubscriptions().then(items => items.filter(item => config.targetGroupIds.includes(item.group_id))),
     ])
+    const end = usage.seven_day?.resets_at
+    if (end != null && !isSameResetWindow(observation.resetAt, Date.parse(end) / 1000, this.config.resetSync.resetAtToleranceSeconds)) {
+      throw new Error('七日成本与上游额度窗口不一致')
+    }
     const standardCostUsd = usage.seven_day?.window_stats?.standard_cost
     if (typeof standardCostUsd !== 'number' || !Number.isFinite(standardCostUsd)) {
       throw new Error('本周 standard_cost 尚不可用')
     }
 
-    const accountState = this.store.snapshot().accounts[config.key]
+    const accountState = this.store.account(config.key)
     const previousCapacity = accountState?.capacity
     const toleranceSeconds = this.config.resetSync.resetAtToleranceSeconds
     const sameCapacityWindow = previousCapacity !== undefined
@@ -550,13 +701,16 @@ export class AutomationEngine {
       && (previousEstimate.reserveUsd !== configuredReserveUsd || previousCapacity.shareCount !== config.shareCount)
     const shouldEstimate = eligibleSamples.length > 0
       && (percentBucketAdvanced || previousEstimate === undefined || allocationInputsChanged)
+    const reconcile = sameCapacityWindow && (previousCapacity.status === 'failed'
+      || previousCapacity.groups.some(group => group.status === 'failed' || !config.targetGroupIds.includes(group.groupId))
+      || (previousCapacity.groups.length > 0 && config.targetGroupIds.some(id => !previousCapacity.groups.some(group => group.groupId === id))))
     const estimate = shouldEstimate
       ? estimateCapacityFromSamples(
         eligibleSamples,
         config.shareCount,
         { mode: config.reserveMode, value: config.reserveValue },
       )
-      : undefined
+      : reconcile && previousEstimate ? { ...previousEstimate, cycleCapacityUsd: previousEstimate.estimatedCycleCapacityUsd } : undefined
     await this.recordCycleObservation(
       config,
       observation,
@@ -610,7 +764,7 @@ export class AutomationEngine {
       // 本周期开始追加后，由再分配账本维护周限，避免容量增长同时抬高基础周限和追加额度。
       const targetLimit = floor > 0 ? floor : estimate.perShareCapacityUsd
       const shouldUpdate = !currentRedistribution?.pending && (current === null
-        || Math.abs(current - targetLimit) >= this.config.capacitySync.minimumChangeUsd)
+        || current !== targetLimit && Math.abs(current - targetLimit) >= this.config.capacitySync.minimumChangeUsd)
       if (!shouldUpdate) {
         allocations.push(this.allocation(group, targetLimit, false, 'unchanged'))
         continue
@@ -683,7 +837,7 @@ export class AutomationEngine {
 
   private async redistribute(config: AccountConfig, observation: QuotaObservation, standardCostUsd: number,
     estimate: StableCapacityEstimate | undefined, subscriptions: UserSubscription[], groups?: AdminGroup[]): Promise<void> {
-    const account = this.store.snapshot().accounts[config.key]
+    const account = this.store.account(config.key)
     if (!config.redistributionEnabled && !account?.redistribution) return
     const reset = account?.reset
     const resetReady = Boolean(reset?.observation && !reset.pendingEvent && isSameResetWindow(

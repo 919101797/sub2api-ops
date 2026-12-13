@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { creationStory, mendingStory, mendingStar, repairAt, mythFrame, creationDust } from './mythStory'
+import { creationStory, mendingStory, mendingStar, repairAt, mythFrame, creationDust, dustSeed, mendingThread, stonePoint, mendingDestination } from './mythStory'
 
 it('场景-008-37：微光聚拢后云纱绽开，最后舒展为星河，人物只短暂隐约可见', () => {
   expect(creationStory(0).bloom).toBe(0)
@@ -23,7 +23,8 @@ it('场景-008-38：托星、炼石、织补有先后，裂口沿光丝抵达方
 })
 
 it('场景-008-37/38：同一星尘跨越所有交接点无跳变，反向取样严格沿原路径', () => {
-  for (const sample of [creationDust, mendingStar]) for (let id = 0; id < 48; id++) {
+  const dust = (id: number, p: number) => creationDust(dustSeed(id), creationStory(p))
+  for (const sample of [dust, mendingStar]) for (let id = 0; id < 48; id++) {
     const forward = Array.from({ length: 1001 }, (_, i) => sample(id, i / 1000))
     for (let i = 1; i < forward.length; i++) {
       const a = forward[i - 1]!, b = forward[i]!
@@ -50,5 +51,16 @@ it('场景-008-40：窄屏与桌面构图中的叙事锚点始终留在视口内
       expect(Math.abs(frame.scale - previous.scale)).toBeLessThan(0.004)
       previous = frame
     }
+  }
+})
+
+it('场景-008-38：光丝从掌中起笔，绘制端点随星尘抵达裂隙', () => {
+  for (let id = 0; id < 48; id++) {
+    const { arrived, x, y } = mendingStar(id, 0.68)
+    const curve = mendingThread(id, arrived)
+    expect(curve.start).toEqual(stonePoint(id))
+    expect(curve.end.x).toBeCloseTo(x, 8)
+    expect(curve.end.y).toBeCloseTo(y, 8)
+    expect(mendingThread(id, 1).end).toEqual(mendingDestination(id))
   }
 })

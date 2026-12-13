@@ -4,9 +4,19 @@ import { ActivityPage } from './ActivityPage'
 import { dashboardFixture } from '@/test/fixtures'
 afterEach(cleanup)
 describe('ActivityPage', () => {
-  it('场景-008-10：组合关键词、类别与关注筛选，并可恢复空结果', () => {
+  it('场景-008-10/79：组合关键词、类别与关注筛选，并可恢复空结果', () => {
     render(<ActivityPage dashboard={dashboardFixture()} />)
-    fireEvent.change(screen.getByLabelText('活动类别'), { target: { value: 'capacity' } })
+    const success = screen.getByRole('button', { name: '执行成功' })
+    expect(success).toHaveTextContent('2')
+    fireEvent.click(success)
+    expect(screen.queryByText('管理员更新了容量分配策略。')).toBeNull()
+    const category = screen.getByRole('combobox', { name: '活动类别' })
+    fireEvent.keyDown(category, { key: 'ArrowDown' })
+    expect(screen.getByRole('option', { name: '全部类别', selected: true })).toBeVisible()
+    fireEvent.keyDown(category, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    fireEvent.mouseDown(category)
+    fireEvent.click(screen.getByRole('option', { name: '容量同步' }))
     expect(screen.getByText('主力账号容量已同步，预留 10% 后更新分组周限。')).toBeInTheDocument()
     expect(screen.queryByText('管理员更新了容量分配策略。')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '需要关注' }))

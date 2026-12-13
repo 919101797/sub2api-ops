@@ -1,6 +1,6 @@
 import { getMoonTexture, getEarthTexture, getGroundTexture, getChangeTexture, getPalaceTexture, getRocketTexture, hash } from './cosmicTextures'
 import { moonStory } from './moonStory'
-import { moonFrame, lunarHorizon } from './moonFrame'
+import { moonFrame, lunarHorizon, visibleMoon } from './moonFrame'
 import { drawLunarVehicle, drawLaunchClouds } from './lunarFlight'
 import { drawEraClouds } from './moonClouds'
 import { glow, drawStars, TAU } from './cosmicDrawing'
@@ -29,12 +29,18 @@ export const drawMoon: DrawScene = (ctx, motion, w, h, time, palette) => {
     glow(ctx, x, y, r * 1.4, [219, 224, 207], (1 - story.cruise) * 0.065)
     ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.clip()
     // An opaque lunar body also occludes Earth while the camera turns home.
-    ctx.fillStyle = '#323c42'; ctx.fillRect(x - r, y - r, r * 2, r * 2)
+    const { left, top, width, height, u, v } = visibleMoon(frame.moon, w, h)
+    ctx.fillStyle = '#323c42'
+    ctx.fillRect(left, top, width, height)
     const moon = getMoonTexture()
-    if (moon.complete && moon.naturalWidth) ctx.drawImage(moon, x - r, y - r, r * 2, r * 2)
+    if (moon.complete && moon.naturalWidth) {
+      ctx.drawImage(moon, u * moon.naturalWidth, v * moon.naturalHeight,
+        width * moon.naturalWidth / (2 * r), height * moon.naturalHeight / (2 * r),
+        left, top, width, height)
+    }
     const shade = ctx.createLinearGradient(x - r, y, x + r, y)
     shade.addColorStop(0, '#061321a0'); shade.addColorStop(0.48, '#10202a28'); shade.addColorStop(1, '#b4d0dc00')
-    ctx.fillStyle = shade; ctx.fillRect(x - r, y - r, r * 2, r * 2)
+    ctx.fillStyle = shade; ctx.fillRect(left, top, width, height)
     ctx.restore()
   }
 

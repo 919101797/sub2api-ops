@@ -1,6 +1,6 @@
 import { blend, hash, getNebulaTexture, getNuwaTexture, getMoonCloudTexture } from './cosmicTextures'
 import { drawStars, glow } from './cosmicDrawing'
-import { mendingStory, mendingSeam, mendingStar, mendingThread, mendingDestination, stonePoint, repairAt, mythFrame, MENDING_PALM, storyEase } from './mythStory'
+import { mendingStory, mendingSeam, mendingStar, mendingDestination, stonePoint, repairAt, mythFrame, MENDING_PALM, storyEase } from './mythStory'
 import { mythSpark, mythTexture, traceStoryPath } from './mythDrawing'
 import { rgba, type DrawScene, type Palette } from './types'
 
@@ -69,11 +69,13 @@ export const drawNebula: DrawScene = (ctx, motion, w, h, time, palette) => {
   for (let id = 0; id < 48; id++) {
     const point = mendingStar(id, p), previous = mendingStar(id, Math.max(0, p - 0.025))
     const tint = stoneColors[id % 5]!, t = (id + 0.5) / 48
-    const thread = storyEase(0.44 + t * 0.2, 0.62 + t * 0.22, p)
     const repair = repairAt(t, p)
     // A thread grows from the very stone that the falling star became.
-    if (thread > 0.001 && repair < 0.999) {
-      traceStoryPath(ctx, q => mendingThread(id, q), 0, thread, 36)
+    if (point.arrived > 0.001 && repair < 0.999) {
+      const { start, first, second, end } = point.thread
+      ctx.beginPath()
+      ctx.moveTo(start.x, start.y)
+      ctx.bezierCurveTo(first.x, first.y, second.x, second.y, end.x, end.y)
       ctx.strokeStyle = rgba(tint, (1 - repair) * 0.38)
       ctx.lineWidth = (id % 4 ? 0.7 : 1.25) / radius; ctx.stroke()
     }
@@ -117,8 +119,10 @@ export const drawNebula: DrawScene = (ctx, motion, w, h, time, palette) => {
     const q = mendingSeam((cloud + 0.5) / 9)
     glow(ctx, q.x, q.y, 0.13 + hash(cloud, 66) * 0.1, jade, story.restored * 0.12)
   }
-  for (let i = 0; i < 380; i++) {
-    const t = hash(i, 153), q = mendingSeam(t), reveal = repairAt(t, p)
+  if (p > 0.62) for (let i = 0; i < 380; i++) {
+    const t = hash(i, 153), reveal = repairAt(t, p)
+    if (!reveal) continue
+    const q = mendingSeam(t)
     const x = q.x + (hash(i, 71) - 0.5) * 0.2, y = q.y + (hash(i, 122) - 0.5) * 0.42
     ctx.fillStyle = rgba(palette.dark ? pearl : [55, 107, 96], reveal * (0.12 + hash(i, 34) * 0.55))
     ctx.fillRect(x, y, 0.9 / radius, 0.9 / radius)

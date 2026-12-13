@@ -23,6 +23,23 @@ it('场景-012-01/04：默认 30、用户 70，原子保存、重启读取及旧
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
+it('场景-012-15：允许 500 个不同用户，超出或重复时拒绝保存并保持修订号', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'request-policy-users-'))
+  try {
+    const store = new RequestLimitsStore(join(dir, 'policy.json'))
+    await store.initialize()
+    const { revision } = await store.read()
+    const rows = Array.from({ length: 500 }, (_, index) => ({ userId: index + 1, maxMiB: 70 }))
+    const values = { defaultMaxMiB: 30, largeThresholdMiB: 30, maxLargeConcurrent: 1 }
+    const saved = await store.save({ ...values, revision, userOverrides: rows }, 'admin')
+    expect(saved.policy.userOverrides).toHaveLength(500)
+    for (const userOverrides of [[...rows, { userId: 501, maxMiB: 70 }], [rows[0]!, rows[0]!]]) {
+      await expect(store.save({ ...values, revision: saved.revision, userOverrides }, 'admin')).rejects.toThrow()
+      expect((await store.read()).revision).toBe(saved.revision)
+    }
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
 it('场景-012-08：大请求并发支持任意安全正整数，拒绝无效数字', () => {
   const input = { revision: 'a'.repeat(64), defaultMaxMiB: 30, largeThresholdMiB: 30, userOverrides: [] }
   for (const maxLargeConcurrent of [3, 10, 1000, Number.MAX_SAFE_INTEGER]) {

@@ -27,7 +27,7 @@ export class QuotaRedistributor {
     private readonly currentConfig: (key: string) => AccountConfig | undefined, private readonly toleranceSeconds = 300) {}
 
   async run(config: AccountConfig, input: RedistributionInput): Promise<void> {
-    const previous = this.store.snapshot().accounts[config.key]?.redistribution
+    const previous = this.store.account(config.key)?.redistribution
     if (!config.redistributionEnabled && !previous) return
     const sameWindow = previous && isSameResetWindow(previous.resetAt, input.resetAt, this.toleranceSeconds)
     const state: QuotaRedistributionRuntime = previous && (sameWindow || !input.resetReady)
@@ -54,10 +54,7 @@ export class QuotaRedistributor {
     }
     state.baseLimitUsd = roundUsd(Math.max(0, input.estimatedCycleCapacityUsd - input.reserveUsd) / config.shareCount)
     state.remainingUsd = centsDown(input.estimatedCycleCapacityUsd - input.standardCostUsd - input.reserveUsd)
-    const allocationBase = Math.max(state.committedCapacityUsd ?? 0, input.standardCostUsd)
-    const unallocated = (committed: number) => centsDown(input.estimatedCycleCapacityUsd! - input.reserveUsd!
-      - Math.max(committed, input.standardCostUsd))
-    state.unallocatedUsd = unallocated(state.pending?.committedCapacityUsd ?? allocationBase)
+    state.unallocatedUsd = null
     if (!state.pending && (input.usedPercent >= 100 || state.remainingUsd < config.shareCount * 0.01)) {
       await save('exhausted', input.usedPercent >= 100 ? '上游额度已用尽，停止追加' : '扣除预留后已无可均分余额'); return
     }
@@ -71,14 +68,33 @@ export class QuotaRedistributor {
       return typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0
     })) { await save('waiting', '目标分组须有有效的有限周限'); return }
 
+    if (members.some(member => !validWatermark(member.weekly_usage_usd))) {
+      await save('waiting', '成员周用量未知，无法确认未用授权'); return
+    }
+    const unused = members.reduce((sum, member) =>
+      sum + Math.max(0, groups.get(member.group_id)!.weekly_limit_usd! - member.weekly_usage_usd!), 0)
+    const shares = Math.max(config.shareCount, members.length)
+    const allocationBase = Math.max(state.committedCapacityUsd ?? 0, input.standardCostUsd + unused)
+    const unallocated = (committed: number) => centsDown(input.estimatedCycleCapacityUsd! - input.reserveUsd!
+      - Math.max(committed, allocationBase))
+    state.unallocatedUsd = unallocated(state.pending?.committedCapacityUsd ?? allocationBase)
+    if (state.pending) {
+      const targets = new Map(state.pending.targets.map(target => [target.groupId, target.limitUsd]))
+      const increase = members.reduce((sum, member) => sum + Math.max(0,
+        (targets.get(member.group_id) ?? 0) - groups.get(member.group_id)!.weekly_limit_usd!), 0)
+      if (increase > 0 && (input.usedPercent >= 100 || unused + increase > state.remainingUsd + 1e-8)) {
+        await save('waiting', '未完成轮次超过最新余额，暂停追加'); return
+      }
+    }
+
     if (!state.pending) {
-      if (state.unallocatedUsd < config.shareCount * 0.01) {
+      if (state.unallocatedUsd < shares * 0.01) {
         await save('waiting', '当前余量已分配，等待新增可分配额度'); return
       }
-      const perShareUsd = Math.floor((state.unallocatedUsd * 100 + 1e-7) / config.shareCount) / 100
+      const perShareUsd = Math.floor((state.unallocatedUsd * 100 + 1e-7) / shares) / 100
       state.pending = { id: randomUUID(), startedAt: new Date().toISOString(), perShareUsd,
         targets: config.targetGroupIds.map(id => ({ groupId: id, limitUsd: roundUsd(groups.get(id)!.weekly_limit_usd! + perShareUsd) })),
-        committedCapacityUsd: allocationBase + roundUsd(perShareUsd * config.shareCount), completedGroupIds: [] }
+        committedCapacityUsd: allocationBase + roundUsd(perShareUsd * shares), completedGroupIds: [] }
       state.unallocatedUsd = unallocated(state.pending.committedCapacityUsd)
       await save('waiting', '正在均等追加本轮额度')
     }

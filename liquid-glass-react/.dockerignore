@@ -1,0 +1,8 @@
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!style.css
+!style.css.d.ts
+!src/
+!src/**

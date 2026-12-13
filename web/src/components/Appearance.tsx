@@ -1,7 +1,9 @@
 import { SCENE_TOGGLE_EVENT } from './scenes/sceneInteraction'
-import { CosmicPreview } from './CosmicPreview'
+import { isLegend, type LegendStyle } from './scenes/legendStory'
 import { isCosmicStyle } from './scenes/cosmicMotion'
-import { SelectionRail, SelectionIndicator } from './SelectionRail'
+import { Button } from './ui'
+import { GlassProvider, GlassPopover, createGlassScene, type GlassScene } from '@liquid-glass/react'
+import { SelectionRail } from './SelectionRail'
 import {
   createContext,
   lazy,
@@ -16,58 +18,51 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  Check,
-  Monitor,
-  Moon,
-  Sun,
-  X,
-  Eclipse,
-  Waves,
-  Droplets,
-  Orbit,
-  Wind,
-  WavesLadder,
-  MoonStar,
-  Sparkles,
-  Cloud,
-} from 'lucide-react'
-
+import { Check, X } from 'lucide-react'
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type VisualStyle =
-  'orbital' | 'quantum' | 'ferrofluid' | 'lighttunnel' | 'aurora' | 'tidal' | 'moon' | 'galaxy' | 'nebula'
-const ReactBitsPreview = lazy(() => import('./ReactBitsScene').then((module) => ({ default: module.ReactBitsScene })))
+  | 'orbital'
+  | 'quantum'
+  | 'aurora'
+  | LegendStyle
+  | 'moon'
+  | 'galaxy'
+  | 'nebula'
+type Background = VisualStyle | 'plain'
+const Canvas = lazy(() => import('./VisualHero').then((module) => ({ default: module.VisualHero })))
+const CosmicPreview = lazy(() => import('./CosmicPreview').then((module) => ({ default: module.CosmicPreview })))
 export const skinOptions = [
-  { value: 'orbital', label: '日蚀', note: '日冕与月影', icon: Eclipse },
-  { value: 'quantum', label: '流光', note: '丝绸能量束', icon: Waves },
-  { value: 'ferrofluid', label: '磁流', note: '液态金属场', icon: Droplets },
-  { value: 'lighttunnel', label: '光隧', note: '纵深与跃迁', icon: Orbit },
-  { value: 'aurora', label: '极光', note: '翡翠天幕', icon: Wind },
-  { value: 'tidal', label: '潮汐', note: '深海涟漪', icon: WavesLadder },
-  { value: 'moon', label: '奔月', note: '嫦娥逐月，星火接续', icon: MoonStar },
-  { value: 'galaxy', label: '星河爆炸', note: '微光初醒，星河绽放', icon: Sparkles },
-  { value: 'nebula', label: '星云潮生', note: '女娲补天，万星复明', icon: Cloud },
-] satisfies Array<{ value: VisualStyle; label: string; note: string; icon: typeof Eclipse }>
+  { value: 'orbital', label: '日蚀' },
+  { value: 'quantum', label: '流光' },
+  { value: 'aurora', label: '极光' },
+  { value: 'moon', label: '奔月' },
+  { value: 'galaxy', label: '星河爆炸' },
+  { value: 'nebula', label: '星云潮生' },
+  { value: 'kunpeng', label: '鲲鹏化翼' },
+  { value: 'kuafu', label: '夸父逐日' },
+  { value: 'qixi', label: '鹊桥相会' },
+] satisfies Array<{ value: VisualStyle; label: string }>
 interface AppearancePreference {
   theme: ThemeMode
-  style: VisualStyle
+  style: Background
 }
 interface AppearanceContextValue extends AppearancePreference {
+  glassScene: GlassScene
   resolvedTheme: 'light' | 'dark'
   setTheme: (theme: ThemeMode) => void
-  setStyle: (style: VisualStyle) => void
+  setStyle: (style: Background) => void
 }
 const STORAGE_KEY = 'sub2api-ops-appearance-v1'
 const AppearanceContext = createContext<AppearanceContextValue | null>(null)
 const themeOptions = [
-  { value: 'light', label: '明亮', icon: Sun },
-  { value: 'dark', label: '深色', icon: Moon },
-  { value: 'system', label: '跟随系统', icon: Monitor },
-] satisfies Array<{ value: ThemeMode; label: string; icon: typeof Sun }>
+  { value: 'light', label: '明亮' },
+  { value: 'dark', label: '深色' },
+  { value: 'system', label: '跟随系统' },
+] satisfies Array<{ value: ThemeMode; label: string }>
 function resolveTheme(theme: ThemeMode): 'light' | 'dark' {
   return theme === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : theme
 }
-function applyTheme(theme: ThemeMode, style: VisualStyle) {
+function applyTheme(theme: ThemeMode, style: Background) {
   const resolved = resolveTheme(theme)
   document.documentElement.dataset.theme = resolved
   document.documentElement.dataset.style = style
@@ -75,12 +70,12 @@ function applyTheme(theme: ThemeMode, style: VisualStyle) {
   return resolved
 }
 export function initializeAppearance(): AppearancePreference {
-  let theme: ThemeMode = 'dark'
-  let style: VisualStyle = 'orbital'
+  let theme: ThemeMode = 'light'
+  let style: Background = 'plain'
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as AppearancePreference | null
-    if (themeOptions.some((option) => option.value === saved?.theme)) theme = saved!.theme
-    if (skinOptions.some((option) => option.value === saved?.style)) style = saved!.style
+    if (saved && themeOptions.some((option) => option.value === saved.theme)) theme = saved.theme
+    if (saved && skinOptions.some((option) => option.value === saved.style)) style = saved.style
   } catch {
     /* Browser storage can be unavailable. */
   }
@@ -94,12 +89,16 @@ export function AppearanceProvider({
   initialPreference: AppearancePreference
   children: ReactNode
 }) {
+  const [glassScene] = useState(() => createGlassScene('environment'))
   const [theme, setTheme] = useState(initialPreference.theme)
   const [style, updateStyle] = useState(initialPreference.style)
-  const setStyle = useCallback((next: VisualStyle) => {
-    if (next === style) window.dispatchEvent(new CustomEvent(SCENE_TOGGLE_EVENT))
-    else updateStyle(next)
-  }, [style])
+  const setStyle = useCallback(
+    (next: Background) => {
+      if (next === style && next !== 'plain') window.dispatchEvent(new CustomEvent(SCENE_TOGGLE_EVENT))
+      else updateStyle(next)
+    },
+    [style],
+  )
   const [resolvedTheme, setResolvedTheme] = useState(() => resolveTheme(theme))
   useLayoutEffect(() => {
     setResolvedTheme(applyTheme(theme, style))
@@ -117,8 +116,8 @@ export function AppearanceProvider({
     return () => query.removeEventListener('change', update)
   }, [theme, style])
   return (
-    <AppearanceContext.Provider value={{ theme, style, resolvedTheme, setTheme, setStyle }}>
-      {children}
+    <AppearanceContext.Provider value={{ glassScene, theme, style, resolvedTheme, setTheme, setStyle }}>
+      <GlassProvider theme={resolvedTheme} scene={glassScene}>{children}</GlassProvider>
     </AppearanceContext.Provider>
   )
 }
@@ -127,14 +126,17 @@ export function useAppearance() {
   if (!context) throw new Error('useAppearance 必须在 AppearanceProvider 内使用')
   return context
 }
-export function AppearanceControl({
-  placement,
-  compact = false,
-}: {
-  placement: 'sidebar' | 'header' | 'login'
-  compact?: boolean
-}) {
-  const { theme, style, resolvedTheme, setTheme, setStyle } = useAppearance()
+export function SceneBackdrop() {
+  const { style } = useAppearance()
+  return style === 'plain' ? null : (
+    <Suspense fallback={null}>
+      <Canvas />
+    </Suspense>
+  )
+}
+
+export function AppearanceControl() {
+  const { theme, style, setTheme, setStyle } = useAppearance()
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<CSSProperties>({ visibility: 'hidden' })
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -143,6 +145,10 @@ export function AppearanceControl({
     setOpen(false)
     triggerRef.current?.focus()
   }, [])
+  const clearScene = () => {
+    popoverRef.current?.querySelector<HTMLButtonElement>('.appearance-skin-options [aria-pressed="true"]')?.focus()
+    setStyle('plain')
+  }
   const place = useCallback(() => {
     const trigger = triggerRef.current?.getBoundingClientRect()
     const popover = popoverRef.current?.getBoundingClientRect()
@@ -150,14 +156,14 @@ export function AppearanceControl({
     const width = document.documentElement.clientWidth
     const height = document.documentElement.clientHeight
     const maxHeight = Math.max(0, height - 24)
-    const left = placement === 'sidebar' ? (compact ? trigger.right + 12 : trigger.left) : trigger.right - popover.width
-    const top = placement === 'sidebar' ? trigger.top - Math.min(popover.height, maxHeight) - 10 : trigger.bottom + 10
+    const left = trigger.right - popover.width
+    const top = trigger.bottom + 10
     setPosition({
       left: Math.max(12, Math.min(left, width - popover.width - 12)),
       top: Math.max(12, Math.min(top, height - Math.min(popover.height, maxHeight) - 12)),
       maxHeight,
     })
-  }, [placement, compact])
+  }, [])
   useLayoutEffect(() => {
     if (!open) return
     place()
@@ -177,14 +183,6 @@ export function AppearanceControl({
     }
     const keyboard = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close()
-      if (event.key === 'Tab') {
-        const buttons = [...popoverRef.current!.querySelectorAll<HTMLButtonElement>('button')]
-        const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
-        if ((event.shiftKey && index === 0) || (!event.shiftKey && index === buttons.length - 1)) {
-          event.preventDefault()
-          ;(event.shiftKey ? buttons.at(-1) : buttons[0])?.focus()
-        }
-      }
     }
     document.addEventListener('mousedown', outside)
     window.addEventListener('keydown', keyboard)
@@ -194,94 +192,45 @@ export function AppearanceControl({
     }
   }, [open, close])
   return (
-    <div className={`appearance-control appearance-control--${placement}`}>
+    <div className="appearance-control">
       <button
         ref={triggerRef}
         type="button"
-        className={`appearance-trigger${compact ? ' appearance-trigger--compact' : ''}`}
+        className="appearance-trigger"
+        title="外观设置"
         aria-label="外观设置"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        {resolvedTheme === 'dark' ? <Moon size={17} aria-hidden="true" /> : <Sun size={17} aria-hidden="true" />}
-        {!compact && (
-          <>
-            <span>外观设置</span>
-            <small>{skinOptions.find((option) => option.value === style)?.label}</small>
-          </>
-        )}
+        外观
       </button>
       {open &&
         createPortal(
-          <div
+          <GlassPopover
             ref={popoverRef}
-            className={`appearance-popover appearance-popover--${placement}`}
-            role="dialog"
+            onDismiss={close}
+            className="appearance-popover"
             aria-label="外观设置"
             style={position}
           >
             <header>
               <strong>外观设置</strong>
-              <button type="button" aria-label="关闭外观设置" onClick={close}>
+              {style !== 'plain' && (
+                <Button variant="quiet" onClick={clearScene}>关闭场景</Button>
+              )}
+              <Button variant="quiet" className="appearance-close" aria-label="关闭外观设置" onClick={close}>
                 <X size={16} />
-              </button>
+              </Button>
             </header>
-            <div className="appearance-skin-options" aria-label="主题皮肤">
-              {skinOptions.map(({ value, label, note, icon: Icon }, index) => (
-                <button
-                  type="button"
-                  key={value}
-                  aria-label={`选择${label}皮肤`}
-                  title={style === value && value !== 'orbital' ? "再次选择可展开或收回场景" : note}
-                  aria-pressed={style === value}
-                  onClick={() => setStyle(value)}
-                >
-                  <span className={`skin-preview skin-preview--${value}`} aria-hidden="true">
-                    {isCosmicStyle(value) ? (
-                      <CosmicPreview style={value} />
-                    ) : value === 'ferrofluid' || value === 'lighttunnel' ? (
-                      <Suspense fallback={null}>
-                        <ReactBitsPreview style={value} theme="dark" preview />
-                      </Suspense>
-                    ) : (
-                      <>
-                        <i />
-                        <i />
-                        <i />
-                      </>
-                    )}
-                    <b>{String(index + 1).padStart(2, '0')}</b>
-                  </span>
-                  <span className="skin-choice-label">
-                    <Icon size={14} />
-                    <strong>{label}</strong>
-                    {style === value && <Check size={13} />}
-                  </span>
-                  <small>{note}</small>
-                </button>
-              ))}
-            </div>
-            <div className="appearance-mode-label">明暗模式</div>
-            <SelectionRail className="appearance-theme-options" role="group" aria-label="明暗模式">
-              {themeOptions.map(({ value, label, icon: Icon }) => (
-                <button type="button" key={value} aria-pressed={theme === value} onClick={() => setTheme(value)}>
-                  <SelectionIndicator active={theme === value} />
-                  <span className={`theme-preview theme-preview--${value}`} aria-hidden="true">
-                    <i />
-                    <b />
-                    <b />
-                  </span>
-                  <span>
-                    <Icon size={14} aria-hidden="true" />
-                    {label}
-                    {theme === value && <Check size={13} aria-hidden="true" />}
-                  </span>
-                </button>
-              ))}
-            </SelectionRail>
-            <p>仅应用于当前浏览器</p>
-          </div>,
+            <SelectionRail
+              name="明暗模式"
+              items={themeOptions}
+              value={theme}
+              onChange={setTheme}
+            />
+            <SceneSwitcher />
+          </GlassPopover>,
           document.body,
         )}
     </div>
@@ -291,21 +240,34 @@ export function AppearanceControl({
 export function SceneSwitcher() {
   const { style, setStyle } = useAppearance()
   return (
-    <SelectionRail className="scene-switcher" role="group" aria-label="实时场景">
-      {skinOptions.map(({ value, label, icon: Icon }) => (
+    <div className="appearance-skin-options" aria-label="主题皮肤">
+      {skinOptions.map(({ value, label }) => (
         <button
           type="button"
           key={value}
-          aria-label={`切换到${label}`}
-          title={style === value && value !== 'orbital' ? `${label}：再次选择可展开或收回场景` : label}
+          aria-label={`选择${label}皮肤`}
           aria-pressed={style === value}
           onClick={() => setStyle(value)}
         >
-          <SelectionIndicator active={style === value} />
-          <Icon size={14} />
-          <span className="scene-label">{label}</span>
+          <span className={`skin-preview skin-preview--${value}`} aria-hidden="true">
+            {isCosmicStyle(value) || isLegend(value) ? (
+              <Suspense fallback={null}>
+                <CosmicPreview style={value} />
+              </Suspense>
+            ) : (
+              <>
+                <i />
+                <i />
+                <i />
+              </>
+            )}
+          </span>
+          <span className="skin-choice-label">
+            <strong>{label}</strong>
+            {style === value && <Check size={13} />}
+          </span>
         </button>
       ))}
-    </SelectionRail>
+    </div>
   )
 }

@@ -1,192 +1,161 @@
-import { SelectionRail, SelectionIndicator } from '../components/SelectionRail'
-import { useState } from 'react'
-import { ArrowUpRight, CircleDot, Search, ShieldOff, UsersRound } from 'lucide-react'
-import { Link } from 'react-router-dom'
-import type { DashboardResponse } from '@shared/contracts'
-import { AccountLink } from '@/components/AccountLink'
-import { Button, PageHeading, StatusPill } from '@/components/ui'
-import { currency, dateTime } from '@/lib/format'
+import { useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import type { AccountInfrastructure, AccountRuntime, DashboardResponse } from '@shared/contracts'
+import { AccountDetail } from '@/components/AccountDetail'
+import { GlassLayer } from '@liquid-glass/react'
+import { QuotaMeter } from '@/components/QuotaMeter'
+import { SelectionRail } from '@/components/SelectionRail'
+import { Button, ButtonLink, PageHeading, GlassInput } from '@/components/ui'
+import { MOBILE_BREAKPOINT, useMediaQuery } from '@/components/useMediaQuery'
+import { matchesAccount } from '@/lib/accountSearch'
+import { percent } from '@/lib/format'
+
+function issue(account: AccountRuntime, link?: AccountInfrastructure) {
+  if (account.lastError || account.capacity?.status === 'failed') return '同步异常'
+  if (link?.error) return '家宽查询失败'
+  if (!account.capacity) return '待首次同步'
+  if (account.capacity.status === 'insufficient-sample') return '样本不足'
+}
 
 export function AccountsPage({ dashboard }: { dashboard: DashboardResponse }) {
+  const navigate = useNavigate()
+  const selectedKey: string | undefined = useLocation().state?.accountKey
+  const [picked, setPicked] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [onlyIssues, setOnlyIssues] = useState(false)
-  const accounts = dashboard.accounts.filter(
-    (account) =>
-      `${account.label} ${account.email} ${account.accountId ?? ''}`
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()) &&
-      (!onlyIssues ||
-        account.lastError ||
-        account.capacity?.status === 'failed' ||
-        account.capacity?.status === 'insufficient-sample' ||
-        !account.capacity),
+  const restoreFocus = useRef<string | null>(null)
+  const workspace = useRef<HTMLDivElement>(null)
+  const mobile = useMediaQuery(MOBILE_BREAKPOINT)
+  const links = new Map(dashboard.infrastructure.map((item) => [item.accountKey, item]))
+  const accounts = dashboard.accounts.filter((account) =>
+    selectedKey
+      ? account.key === selectedKey
+      : matchesAccount(account, search) && (!onlyIssues || issue(account, links.get(account.key))),
   )
+  const pickedAccount = accounts.find((account) => account.key === picked)
+  const current = pickedAccount ?? (mobile && !selectedKey ? undefined : accounts[0])
+  const showList = !selectedKey && !(mobile && current)
+  const clearFilters = () => {
+    if (selectedKey) navigate('/accounts', { replace: true })
+    setPicked(null)
+    setSearch('')
+    setOnlyIssues(false)
+  }
+  const back = () => {
+    restoreFocus.current = current?.key ?? null
+    if (selectedKey) clearFilters()
+    else setPicked(null)
+  }
+  const fixedGroups = dashboard.config.fixedGroupIds
+  const choose = (key: string) => {
+    setPicked(key)
+    const container = workspace.current
+    if (!mobile && container && container.getBoundingClientRect().top < 0) {
+      container.scrollIntoView({ block: 'start' })
+    }
+  }
+
   return (
     <>
       <PageHeading
         title="账号与分组"
-        actions={
-          <Link className="button button--primary" to="/settings">
-            配置账号 <ArrowUpRight size={15} />
-          </Link>
-        }
-      />
-      <div className="module-toolbar">
-        <label className="filter-search">
-          <Search size={16} />
-          <input
-            aria-label="搜索受管账号"
-            placeholder="搜索名称、邮箱或账号 ID"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </label>
-        <SelectionRail className="segmented-control" role="group" aria-label="账号筛选">
-          <button type="button" aria-pressed={!onlyIssues} onClick={() => setOnlyIssues(false)}>
-            <SelectionIndicator active={!onlyIssues} />全部账号 <b>{dashboard.accounts.length}</b>
-          </button>
-          <button type="button" aria-pressed={onlyIssues} onClick={() => setOnlyIssues(true)}>
-            <SelectionIndicator active={onlyIssues} />需要关注
-          </button>
-        </SelectionRail>
-      </div>
-      <section className="accounts-workspace" aria-label="受管账号列表">
-        {accounts.map((account) => {
-          const capacity = account.capacity
-          const config = dashboard.config.accounts.find((item) => item.key === account.key)
-          const infrastructure = dashboard.infrastructure.find((item) => item.accountKey === account.key)
-          return (
-            <article className="managed-account panel" key={account.key}>
-              <AccountLink account={account} {...(infrastructure ? { infrastructure } : {})} />
-              <div className="managed-account__metrics">
-                <div>
-                  <span>账号 ID</span>
-                  <strong>{account.accountId ?? '待解析'}</strong>
-                </div>
-                <div>
-                  <span>周期重置</span>
-                  <strong>{dateTime(capacity?.resetAt)}</strong>
-                </div>
-                <div>
-                  <span>周期标准成本</span>
-                  <strong>{currency(capacity?.localStandardCostUsd)}</strong>
-                </div>
-                <div>
-                  <span>周期估算容量</span>
-                  <strong>{currency(capacity?.estimatedCycleCapacityUsd)}</strong>
-                </div>
-                <div>
-                  <span>自动化状态</span>
-                  <StatusPill
-                    tone={
-                      !config?.enabled
-                        ? 'neutral'
-                        : account.lastError || capacity?.status === 'failed'
-                          ? 'danger'
-                          : !capacity || capacity.status === 'insufficient-sample'
-                            ? 'warning'
-                            : 'healthy'
-                    }
-                  >
-                    {!config?.enabled
-                      ? '已停用'
-                      : account.lastError || capacity?.status === 'failed'
-                        ? '同步异常'
-                        : !capacity
-                          ? '待首次同步'
-                          : capacity.status === 'insufficient-sample'
-                            ? '样本不足'
-                            : '已同步'}
-                  </StatusPill>
-                </div>
-              </div>
-              <section className="account-redistribution" aria-label={`${account.label}的余量再均分`}>
-                <header><h3>余量自动再均分</h3><StatusPill tone={config?.enabled && config.redistributionEnabled ? account.redistribution?.status === 'failed' ? 'danger' : 'healthy' : 'neutral'}>
-                  {config?.redistributionEnabled ? config.enabled ? '再均分已开启' : '再均分已暂停' : '再均分已关闭'}
-                </StatusPill></header>
-                <p>{!config?.enabled ? '账号自动化已停用，暂停追加。' : account.redistribution?.message ?? (config?.redistributionEnabled ? '等待首次检查可分配余量' : '可在系统设置中按账号开启。')}</p>
-                {account.redistribution && <dl>
-                  <div><dt>本周期已完成</dt><dd>{account.redistribution.rounds} 轮</dd></div>
-                  <div><dt>每份累计追加</dt><dd>{currency(account.redistribution.totalAddedPerShareUsd)}</dd></div>
-                  <div><dt>扣除预留后估算余量</dt><dd>{currency(account.redistribution.remainingUsd)}</dd></div>
-                  <div><dt>待追加估算额度</dt><dd>{currency(account.redistribution.unallocatedUsd)}</dd></div>
-                  <div><dt>最近追加</dt><dd>{dateTime(account.redistribution.lastAppliedAt)}</dd></div>
-                </dl>}
-                <small>开启后主动均分估算余量，无需等待成员用完。后续只追加新增未分配额度，已发额度不重复发放；按容量同步间隔检查，账号重置后自动关闭。</small>
-              </section>
-              <div className="group-allocation-table">
-                <header>
-                  <h3>订阅分配</h3>
-                  <span>
-                    {config?.shareCount ?? '—'} 等份 · 预留 {currency(capacity?.reserveUsd)} · 可分配{' '}
-                    {currency(capacity?.allocatableCapacityUsd)}
-                  </span>
-                </header>
-                {(capacity?.groups ?? []).map((group) => (
-                  <div className="group-allocation-row" key={group.groupId}>
-                    <CircleDot size={15} />
-                    <span>
-                      <strong>
-                        #{group.groupId} {group.name}
-                      </strong>
-                      <small>分组倍率 {group.rateMultiplier}</small>
-                    </span>
-                    <span className="group-allocation-amount">
-                      <small>原周限</small>
-                      {currency(group.currentLimitUsd)}
-                    </span>
-                    <span className="group-allocation-amount">
-                      <small>目标周限</small>
-                      <strong>{currency(group.targetLimitUsd)}</strong>
-                    </span>
-                    <StatusPill tone={group.status === 'failed' ? 'danger' : group.updated ? 'healthy' : 'neutral'}>
-                      {group.status === 'failed' ? '写入失败' : group.updated ? '已更新' : '未变化'}
-                    </StatusPill>
-                    {group.error && <p role="alert">{group.error}</p>}
-                  </div>
-                ))}
-                {!capacity?.groups.length && (
-                  <p className="quiet-empty">{capacity?.message ?? '等待首次分组同步快照'}</p>
-                )}
-              </div>
-            </article>
+        controls={
+          !mobile && selectedKey ? (
+            <Button variant="secondary" onClick={back} aria-label="清除账号定位">
+              <ChevronLeft size={16} />全部账号
+            </Button>
+          ) : showList && (
+            <SelectionRail
+              name="账号筛选"
+              className="account-filters"
+              value={onlyIssues ? 'attention' : 'all'}
+              onChange={(value) => setOnlyIssues(value === 'attention')}
+              items={[
+                { value: 'all', label: <>全部账号 <b>{dashboard.accounts.length}</b></> },
+                { value: 'attention', label: '需要关注' },
+              ]}
+            />
           )
-        })}
+        }
+        actions={<ButtonLink to="/settings">配置账号</ButtonLink>}
+      />
+      {mobile && current && (
+        <Button className="account-back" autoFocus variant="secondary" onClick={back}
+          aria-label={selectedKey ? '清除账号定位' : '返回账号列表'}>
+          <ChevronLeft size={16} />账号列表
+        </Button>
+      )}
+      <div ref={workspace} className={showList && !mobile ? 'account-split' : 'account-single'}>
+        {showList && (
+          <section className="account-directory" aria-label="受管账号列表">
+            <GlassInput search className="filter-search"
+              type="search"
+              aria-label="搜索受管账号"
+              placeholder="名称、邮箱或账号 ID"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <div className="account-list">
+              {accounts.map((account) => {
+                const active = account.key === current?.key
+                const link = links.get(account.key)
+                const reason = issue(account, link)
+                return (
+                  <button
+                    key={account.key}
+                    type="button"
+                    className="account-option"
+                    aria-pressed={mobile ? undefined : active}
+                    onClick={() => choose(account.key)}
+                    ref={(node) => {
+                      if (node && restoreFocus.current === account.key) {
+                        restoreFocus.current = null
+                        node.focus()
+                      }
+                    }}
+                  >
+                    {active && <GlassLayer />}
+                    <span className="account-option__name">
+                      <strong>{account.label}</strong>
+                      <small>#{account.accountId ?? '待解析'}</small>
+                    </span>
+                    <b aria-hidden={!!account.capacity}>{percent(account.capacity?.usedPercent)}</b>
+                    <span className="account-option__email">{account.email}</span>
+                    {account.capacity && <QuotaMeter label={account.label} used={account.capacity.usedPercent} />}
+                    {reason && <small className="account-option__issue">{reason}</small>}
+                    {!active && !reason && !link?.proxy && <small>{link ? '未绑定家宽' : '等待家宽信息'}</small>}
+                    {mobile && <ChevronRight size={17} aria-hidden="true" />}
+                  </button>
+                )
+              })}
+            </div>
+            <aside className="fixed-groups">
+              <span>固定排除分组</span>
+              <span>{fixedGroups.length ? fixedGroups.map((id) => '#' + id).join('　') : '未设置'}</span>
+            </aside>
+          </section>
+        )}
+        {current && (
+          <AccountDetail
+            key={current.key}
+            account={current}
+            config={dashboard.config.accounts.find((item) => item.key === current.key)}
+            infrastructure={links.get(current.key)}
+            showEmail={!showList}
+          />
+        )}
         {!accounts.length && (
           <div className="panel empty-state">
-            <UsersRound size={28} />
             <strong>{dashboard.accounts.length ? '没有匹配的账号' : '还没有受管账号'}</strong>
-            {dashboard.accounts.length ? (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setSearch('')
-                  setOnlyIssues(false)
-                }}
-              >
-                清空筛选
-              </Button>
+            {dashboard.accounts.length || selectedKey ? (
+              <Button variant="secondary" onClick={clearFilters}>清空筛选</Button>
             ) : (
-              <Link className="button button--primary" to="/settings">
-                添加账号
-              </Link>
+              <ButtonLink to="/settings">添加账号</ButtonLink>
             )}
           </div>
         )}
-      </section>
-      <aside className="fixed-groups">
-        <ShieldOff size={20} />
-        <div>
-          <h3>固定排除分组</h3>
-          <p>这些分组的周限不会被自动化写入。</p>
-        </div>
-        <div className="group-tags">
-          {dashboard.config.fixedGroupIds.map((id) => (
-            <span key={id}>#{id}</span>
-          ))}
-          {!dashboard.config.fixedGroupIds.length && <span>未设置</span>}
-        </div>
-      </aside>
+      </div>
     </>
   )
 }

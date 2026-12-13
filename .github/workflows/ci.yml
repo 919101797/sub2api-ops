@@ -23,7 +23,12 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            liquid-glass-react/package-lock.json
       - run: python3 -m pip install PyYAML==6.0.2
+      - run: npm --prefix liquid-glass-react ci --no-audit --no-fund
+      - run: npm --prefix liquid-glass-react run check
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       # 渲染与路径连续性采样在共享 runner 上可能超过本地 5 秒预算。

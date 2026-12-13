@@ -1,4 +1,6 @@
-import { createReadStream, createWriteStream } from 'node:fs'
+import { dirname } from 'node:path'
+import { DiskBudget } from './disk-budget.js'
+import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import parser, { type Token } from 'stream-json/parser.js'
@@ -143,7 +145,7 @@ async function* replaceDesktopContext(tokens: AsyncIterable<Token>, first: Conte
   }
 }
 
-export async function normalizeCodexContext(sourcePath: string, targetPath: string, signal: AbortSignal) {
+export async function normalizeCodexContext(sourcePath: string, targetPath: string, signal: AbortSignal, budget = DiskBudget.forDirectory(dirname(targetPath))) {
   // Read ahead only to the next edit so even a long list of snapshots stays bounded.
   const scanner = createReadStream(sourcePath).compose(parser.asStream(parserOptions), { signal })
   let inputKeys = 0
@@ -153,7 +155,7 @@ export async function normalizeCodexContext(sourcePath: string, targetPath: stri
     if (first.done) return
     await pipeline(createReadStream(sourcePath), parser.asStream(parserOptions),
       tokens => replaceDesktopContext(tokens, first.value, edits), stringer.asStream(),
-      createWriteStream(targetPath, { mode: 0o600, flags: 'wx' }), { signal })
+      budget.writer(targetPath), { signal })
     if (inputKeys === 1) return (await stat(targetPath)).size
   } catch (error) {
     // Leave malformed or excessively nested JSON to the upstream's usual validation.

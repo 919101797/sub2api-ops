@@ -1,8 +1,29 @@
 import type { FastifyReply, FastifyRequest } from 'fastify'
 
+import type { SecureSessionPluginOptions } from '@fastify/secure-session'
+import type { RuntimeEnv } from './config.js'
 import type { LoginInput, LoginResponse, OAuthTokenInput, SessionUser, TwoFactorInput } from '../shared/contracts.js'
-import { Sub2ApiClient, Sub2ApiError, type TokenPair, type UpstreamUser } from './sub2api-client.js'
+import { Sub2ApiClient, Sub2ApiError, type RefreshPair, type TokenPair, type UpstreamUser } from './sub2api-client.js'
 import { StateStore } from './store.js'
+
+const SESSION_SECONDS = 30 * 86_400
+const REFRESH_BEFORE_MS = 120_000
+
+export function sessionOptions(
+  env: Pick<RuntimeEnv, 'SESSION_KEY_BASE64' | 'COOKIE_PATH' | 'COOKIE_SECURE'>,
+): SecureSessionPluginOptions {
+  return {
+    key: Buffer.from(env.SESSION_KEY_BASE64, 'base64'),
+    cookieName: 'sub2api_ops_session',
+    expiry: SESSION_SECONDS,
+    cookie: { path: env.COOKIE_PATH, httpOnly: true, secure: env.COOKIE_SECURE, sameSite: 'strict' },
+  }
+}
+
+interface ValidationBatch {
+  readers: number
+  rotation?: Promise<RefreshPair>
+}
 
 interface AuthSessionData {
   accessToken: string
@@ -24,16 +45,27 @@ function toAdminUser(user: UpstreamUser): SessionUser {
   return { id: user.id, email: user.email, username: user.username, role: 'admin' }
 }
 
-function sessionFromTokens(tokens: TokenPair): AuthSessionData {
-  return {
+function saveSession(
+  request: FastifyRequest,
+  tokens: Pick<TokenPair, 'access_token' | 'refresh_token' | 'expires_in'>,
+  user: SessionUser,
+): AuthSessionData {
+  const auth: AuthSessionData = {
     accessToken: tokens.access_token,
     ...(tokens.refresh_token ? { refreshToken: tokens.refresh_token } : {}),
     ...(tokens.expires_in ? { accessExpiresAt: Date.now() + tokens.expires_in * 1_000 } : {}),
-    user: toAdminUser(tokens.user),
+    user,
   }
+  const lifetime = tokens.refresh_token ? SESSION_SECONDS : tokens.expires_in
+  if (lifetime) request.session.options({ maxAge: Math.min(lifetime, SESSION_SECONDS) })
+  request.session.set('auth', auth)
+  return auth
 }
 
 export class AuthService {
+  // 上游换发后旧刷新令牌立即失效。共享结果只保留到这批并发校验全部结束。
+  private readonly validating = new Map<string, ValidationBatch>()
+
   constructor(
     private readonly client: Sub2ApiClient,
     private readonly store: StateStore,
@@ -52,8 +84,7 @@ export class AuthService {
         maskedEmail: result.user_email_masked,
       }
     }
-    const auth = sessionFromTokens(result)
-    request.session.set('auth', auth)
+    const auth = saveSession(request, result, toAdminUser(result.user))
     await this.store.addEvent({
       severity: 'info',
       category: 'auth',
@@ -64,8 +95,7 @@ export class AuthService {
 
   async login2fa(request: FastifyRequest, input: TwoFactorInput): Promise<LoginResponse> {
     const result = await this.client.login2fa({ temp_token: input.tempToken, totp_code: input.totpCode })
-    const auth = sessionFromTokens(result)
-    request.session.set('auth', auth)
+    const auth = saveSession(request, result, toAdminUser(result.user))
     await this.store.addEvent({
       severity: 'info',
       category: 'auth',
@@ -76,14 +106,11 @@ export class AuthService {
 
   async loginOAuth(request: FastifyRequest, input: OAuthTokenInput): Promise<LoginResponse> {
     const user = await this.client.currentUser(input.accessToken)
-    const auth = sessionFromTokens({
+    const auth = saveSession(request, {
       access_token: input.accessToken,
       ...(input.refreshToken ? { refresh_token: input.refreshToken } : {}),
       ...(input.expiresIn ? { expires_in: input.expiresIn } : {}),
-      token_type: 'Bearer',
-      user,
-    })
-    request.session.set('auth', auth)
+    }, toAdminUser(user))
     await this.store.addEvent({
       severity: 'info',
       category: 'auth',
@@ -103,7 +130,7 @@ export class AuthService {
       request.session.delete()
       const forbidden = error.status === 403
       const status = forbidden ? 403 : 401
-      await reply.code(status).send({ error: forbidden ? error.message : '登录已失效，请重新登录' })
+      await reply.code(status).send({ code: 'session_revoked', error: forbidden ? error.message : '登录已失效，请重新登录' })
     }
   }
 
@@ -126,38 +153,35 @@ export class AuthService {
   }
 
   private async validate(request: FastifyRequest): Promise<AuthSessionData> {
-    let auth = request.session.get('auth')
+    const auth = request.session.get('auth')
     if (!auth) throw new Sub2ApiError('未登录', 401)
-    if (auth.accessExpiresAt && auth.accessExpiresAt <= Date.now() + 30_000) {
-      auth = await this.refresh(request, auth)
+    const key = auth.refreshToken
+    const remaining = auth.accessExpiresAt === undefined ? Infinity : auth.accessExpiresAt - Date.now()
+    if (!key && remaining <= 0) throw new Sub2ApiError('会话已过期', 401)
+
+    const batch: ValidationBatch = (key && this.validating.get(key)) || { readers: 0 }
+    if (key) {
+      batch.readers++
+      this.validating.set(key, batch)
     }
     try {
-      const user = toAdminUser(await this.client.currentUser(auth.accessToken))
-      auth = { ...auth, user }
-      request.session.set('auth', auth)
-      return auth
-    } catch (error) {
-      if (error instanceof Sub2ApiError && error.status === 401 && auth.refreshToken) {
-        const refreshed = await this.refresh(request, auth)
-        const user = toAdminUser(await this.client.currentUser(refreshed.accessToken))
-        const validated = { ...refreshed, user }
-        request.session.set('auth', validated)
-        return validated
+      if (remaining > REFRESH_BEFORE_MS || !key) {
+        try {
+          // 只更新当前请求看到的管理员资料。普通响应不回写 Cookie，以免覆盖并发换发的凭据。
+          auth.user = toAdminUser(await this.client.currentUser(auth.accessToken))
+          return auth
+        } catch (error) {
+          if (!key || !(error instanceof Sub2ApiError) || error.status !== 401) throw error
+        }
       }
-      throw error
+      batch.rotation ??= this.client.refresh(key)
+      const pair = await batch.rotation
+      // 换发后立即保存。即使身份复核暂时不可用，也能用新凭据继续复核。
+      const renewed = saveSession(request, pair, auth.user)
+      renewed.user = toAdminUser(await this.client.currentUser(renewed.accessToken))
+      return renewed
+    } finally {
+      if (key && --batch.readers === 0) this.validating.delete(key)
     }
-  }
-
-  private async refresh(request: FastifyRequest, auth: AuthSessionData): Promise<AuthSessionData> {
-    if (!auth.refreshToken) throw new Sub2ApiError('会话无法刷新', 401)
-    const pair = await this.client.refresh(auth.refreshToken)
-    const refreshed: AuthSessionData = {
-      ...auth,
-      accessToken: pair.access_token,
-      refreshToken: pair.refresh_token,
-      accessExpiresAt: Date.now() + pair.expires_in * 1_000,
-    }
-    request.session.set('auth', refreshed)
-    return refreshed
   }
 }

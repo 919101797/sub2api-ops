@@ -1,4 +1,3 @@
-import { CalendarDays, CircleHelp, History, TrendingDown, TrendingUp } from 'lucide-react'
 
 import type { AccountRuntime, ResetCycleSummary } from '@shared/contracts'
 import { currency, dateTime, percent } from '@/lib/format'
@@ -75,8 +74,8 @@ export function ResetCyclePanel({ account }: { account: AccountRuntime }) {
   return (
     <section className="reset-cycle-panel" aria-label="重置周期统计">
       <header className="reset-cycle-panel__header">
-        <h3><History size={16} aria-hidden="true" />重置周期统计</h3>
-        <span className="reset-cycle-panel__source"><CalendarDays size={14} aria-hidden="true" />{current.status === 'current' ? cycleDay(current) : '等待新周期'}</span>
+        <h3>重置周期统计</h3>
+        <span className="reset-cycle-panel__source">{current.status === 'current' ? cycleDay(current) : '等待新周期'}</span>
       </header>
 
       <div className="reset-cycle-current">
@@ -99,12 +98,12 @@ export function ResetCyclePanel({ account }: { account: AccountRuntime }) {
               <header><span>{isCurrent ? '当前周期' : index === 1 ? '上一个周期' : `上 ${index} 个周期`}</span><b>{cycleDay(cycle)}</b></header>
               <strong>{usageLabel(cycle)}</strong>
               <small>{cycle.usedPercent === undefined ? '周限使用未统计' : `周限 ${percent(cycle.usedPercent)}`} · 重置 {dateTime(cycle.resetAt)}</small>
-              {itemDelta ? <em className={itemDelta.positive ? 'is-positive' : 'is-negative'}>{itemDelta.positive ? <TrendingDown size={12} aria-hidden="true" /> : <TrendingUp size={12} aria-hidden="true" />}{itemDelta.label} 对比再前一周期</em> : <em><CircleHelp size={12} aria-hidden="true" />{cycle.observedAt ? '暂无可比较周期' : '历史数据未采集'}</em>}
+              {itemDelta ? <em className={itemDelta.positive ? 'is-positive' : 'is-negative'}>{itemDelta.label} 对比再前一周期</em> : <em>{cycle.observedAt ? '暂无可比较周期' : '历史数据未采集'}</em>}
             </article>
           )
         })}
       </div>
-      {!hasObservedUsage && <p className="reset-cycle-panel__empty"><CircleHelp size={14} aria-hidden="true" />尚未采集到可用于周期金额统计的 standard cost，后续同步后会自动补齐。</p>}
+      {!hasObservedUsage && <p className="reset-cycle-panel__empty">尚未采集到周期标准成本。</p>}
     </section>
   )
 }

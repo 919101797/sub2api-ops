@@ -8,6 +8,8 @@
     "jsx": "react-jsx",
     "noEmit": true,
     "paths": {
+      "react": ["./node_modules/@types/react"],
+      "react-select": ["./node_modules/react-select"],
       "@/*": ["./web/src/*"],
       "@shared/*": ["./shared/*"]
     }

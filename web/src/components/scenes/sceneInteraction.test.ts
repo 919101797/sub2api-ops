@@ -3,7 +3,7 @@ import { createSceneInteraction, SCENE_TOGGLE_EVENT } from './sceneInteraction'
 
 afterEach(() => vi.restoreAllMocks())
 
-it.each(['moon', 'galaxy', 'nebula', 'quantum', 'aurora', 'tidal', 'ferrofluid', 'lighttunnel'] as const)(
+it.each(['moon', 'galaxy', 'nebula', 'quantum', 'aurora', 'kunpeng', 'kuafu', 'qixi'] as const)(
   '场景-008-26：%s 静置不推进，靠近跟随，停住休眠，离开连续退回', (style) => {
     const control = createSceneInteraction(style, false)
     const host = document.createElement('div')

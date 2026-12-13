@@ -142,9 +142,15 @@ prune_old_operations_images() {
   done
 }
 
-install -d -o 1000 -g 1000 -m 0700 "$PROJECT_DIRECTORY/data/prompt-media" "$PROJECT_DIRECTORY/data/ws-audit-outbox"
-chown 1000:1000 "$PROJECT_DIRECTORY/config.json"
-chmod 0600 "$PROJECT_DIRECTORY/config.json" "$ENV_FILE"
+install -d -o 1000 -g 1000 -m 0700 "$PROJECT_DIRECTORY/data/prompt-media" "$PROJECT_DIRECTORY/data/ws-audit-outbox" "$PROJECT_DIRECTORY/data/request-limits"
+install -d -o 1000 -g 1000 -m 0700 "$PROJECT_DIRECTORY/runtime-config"
+config_path="$PROJECT_DIRECTORY/runtime-config/config.json"
+if [[ ! -f "$config_path" ]]; then
+  echo '请先在 runtime-config/config.json 放置已核对的有效配置' >&2
+  exit 1
+fi
+chown 1000:1000 "$config_path"
+chmod 0600 "$config_path" "$ENV_FILE"
 
 cd "$PROJECT_DIRECTORY"
 docker compose up -d "$BUILD_OPTION"
@@ -154,13 +160,15 @@ wait_for_services 60 || { echo "运维控制台或 WS 审计 Relay 未通过健�
 candidate=$(mktemp)
 backup="${NGINX_SNIPPET}.previous"
 trap 'rm -f "$candidate"' EXIT
-python3 - "$NGINX_TEMPLATE" "$candidate" "$CAPTURE_SECRET" "$WS_RELAY_HOST_PORT" <<'PY'
+CAPTURE_SECRET="$CAPTURE_SECRET" python3 - "$NGINX_TEMPLATE" "$candidate" "$WS_RELAY_HOST_PORT" <<'PY'
 from pathlib import Path
+import os
 import sys
 
-source, destination, secret, relay_port = map(str, sys.argv[1:])
+source, destination, relay_port = sys.argv[1:]
+secret = os.environ['CAPTURE_SECRET']
 text = Path(source).read_text()
-if text.count('__CAPTURE_SECRET__') != 1 or text.count('__WS_RELAY_HOST_PORT__') != 1:
+if text.count('__CAPTURE_SECRET__') != 1 or text.count('__WS_RELAY_HOST_PORT__') != 2:
     raise SystemExit('Nginx template placeholders are invalid')
 text = text.replace('__CAPTURE_SECRET__', secret).replace('__WS_RELAY_HOST_PORT__', relay_port)
 Path(destination).write_text(text)

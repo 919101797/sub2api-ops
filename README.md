@@ -13,17 +13,20 @@
 
 Ops 作为独立服务接入已有 Sub2API，复用它的管理员身份、管理 API 和 PostgreSQL。它负责让额度变化、分配结果和审计记录可观察、可复核，不修改 Sub2API 镜像，也不重置 OpenAI 上游额度。本项目由社区独立维护，不是 Sub2API 官方组件。
 
+3.11.0 的导航、分段选择与表单共用独立的 [Liquid Glass React](liquid-glass-react/README.md)。源码包包含组件库、Storybook、光学实验室与接入 Skill，业务页面通过包入口使用。升级前请看[部署准备](docs/operations/deployment.md#准备)和[更新日志](CHANGELOG.md)。
+
 ## 能做什么
 
 | 能力 | 说明 |
 | --- | --- |
 | 管理员登录 | 密码、TOTP，以及上游已配置的 GitHub / Google OAuth；仅允许启用中的管理员 |
 | 周期重置 | 识别上游周期变化，按进度重置关联订阅，重启后可续跑 |
+| 临期重置卡 | 可关闭或调整提前时间，默认在到期前 30 分钟申请使用一张，由上游选卡 |
 | 容量同步 | 根据用量估算周期容量，扣除账号预留后按份额更新分组周限 |
 | 用户峰谷策略 | 按时区、工作日和时间窗口调整用户并发与 RPM，支持豁免用户 |
 | 请求大小 | 默认与用户独立上限、压缩正文校验和大请求并发，Ops 保存后生效 |
 | 资源监控 | 宿主机独立采样 15 秒 / 7 天，运行参数通过受限控制器管理 |
-| 余量再均分 | 按账号开关，开启后主动均分扣除已用及预留的估算余量，后续只追加新增未分配额度，账号重置后自动关闭 |
+| 余量再均分 | 按账号开关，开启后先扣除已用、预留及成员未用额度，后续只追加新增未分配额度，账号重置后自动关闭 |
 | 用量分析 | 账号、用户、模型、缓存、成本与延迟维度的统计 |
 | 输入审计 | HTTP 采集、WebSocket 中继、会话关联、受限媒体存储与留存清理 |
 | 运维界面 | 九套交互场景、明暗模式、移动布局，以及减弱动态效果支持 |
@@ -37,10 +40,12 @@ Ops 作为独立服务接入已有 Sub2API，复用它的管理员身份、管�
 ```bash
 git clone https://github.com/919101797/sub2api-ops.git
 cd sub2api-ops
+npm --prefix liquid-glass-react ci
 npm ci
 cp -n .env.development.example .env
-cp -n config.example.json config.json
-chmod 600 .env config.json
+mkdir -p runtime-config
+cp -n config.example.json runtime-config/config.json
+chmod 600 .env runtime-config/config.json
 ```
 
 填写 `.env` 中的上游地址、管理员 API Key、两组数据库凭据及密钥；[配置参考](docs/operations/configuration.md)逐项说明。开发模板使用 Sub2API `8081`、Ops API `8080`、前端 `5173`。分别生成会话密钥和采集密钥，填入 `SESSION_KEY_BASE64` 与 `PROMPT_CAPTURE_SECRET`：
@@ -56,6 +61,7 @@ NODE_OPTIONS='--env-file=.env' npm run dev
 只做源码开发与自动化测试时，无需数据库或生产凭据：
 
 ```bash
+npm --prefix liquid-glass-react ci
 npm ci
 npm run typecheck
 npm test
@@ -100,6 +106,6 @@ flowchart LR
 
 ## 许可证与致谢
 
-本项目原创代码采用 [MIT](LICENSE)。**第三方代码和素材保留各自许可证，不因根目录 MIT 许可证而重新授权。** 特别是 React Bits 的 Ferrofluid / Light Tunnel 使用 MIT + Commons Clause，包含组件自身销售、再许可和再分发限制；使用或再分发前请阅读[第三方声明](THIRD_PARTY_NOTICES.md)与[原许可文本](LICENSES/React-Bits.txt)。
+本项目原创代码采用 [MIT](LICENSE)。**第三方代码和素材保留各自许可证，不因根目录 MIT 许可证而重新授权。** 详见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
-感谢 Sub2API、React Bits、OGL、Motion 及相关依赖作者；NASA 天体影像与生成素材来源也列于第三方声明。
+感谢 Sub2API、React Aria、Motion 及相关依赖作者。NASA 天体影像与生成素材来源见第三方声明。

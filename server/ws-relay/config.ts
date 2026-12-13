@@ -25,3 +25,13 @@ export function loadWsRelayConfig(source: NodeJS.ProcessEnv = process.env): WsRe
   }
   return config
 }
+
+export function loadRelayDatabase(source: NodeJS.ProcessEnv = process.env) {
+  return z.object({
+    SUB2API_DB_HOST: z.string().min(1),
+    SUB2API_DB_PORT: z.coerce.number().int().positive().max(65535).default(5432),
+    SUB2API_DB_NAME: z.string().min(1),
+    WS_RELAY_DB_USER: z.string().min(1),
+    WS_RELAY_DB_PASSWORD: z.string().min(1),
+  }).parse(source)
+}

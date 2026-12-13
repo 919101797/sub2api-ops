@@ -289,9 +289,11 @@ export function parsePrompt(body: unknown): ParsedPrompt | null {
   const originalCharCount = combinedPrompt.length
   const redaction = redactPrompt(combinedPrompt)
   const truncated = redaction.text.length > MAX_PROMPT_CHARACTERS
-  const promptText = truncated ? redaction.text.slice(0, MAX_PROMPT_CHARACTERS) : redaction.text
+  // PostgreSQL 文本列不能保存 U+0000。审计副本用等长可见符号表示，摘要与入库文本一致。
+  const promptText = redaction.text.slice(0, MAX_PROMPT_CHARACTERS).replaceAll('\0', '␀')
+  const model = extracted?.model || (isRecord(body) && typeof body.model === 'string' ? body.model.trim() : '') || '未知模型'
   return {
-    model: extracted?.model || (isRecord(body) && typeof body.model === 'string' ? body.model.trim() : '') || '未知模型',
+    model: model.replaceAll('\0', '␀'),
     promptText,
     promptHash: createHash('sha256').update(promptText).digest('hex'),
     charCount: originalCharCount,

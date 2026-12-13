@@ -8,7 +8,6 @@
   --cosmic-accent: #98bbc9; --cosmic-accent-lit: #dce8e6; --cosmic-accent-warm: #ead5ac;
   --accent-rgb: 176 202 210; --skin-secondary-rgb: 113 170 194; --skin-tertiary-rgb: 232 231 214;
 }
-:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"]) .page-heading h1 { text-shadow: 0 2px 24px var(--canvas), 0 1px 4px var(--canvas); }
 :root[data-style="galaxy"] {
   --cosmic-base: #101b2b; --cosmic-base-lit: #2b4159; --cosmic-base-warm: #3b424d;
   --cosmic-paper: #1c2d40f5; --cosmic-paper-lit: #405970f5; --cosmic-paper-warm: #4b5868f5;
@@ -49,7 +48,55 @@
   --cosmic-accent: #3b7367; --cosmic-accent-lit: #4d7a61; --cosmic-accent-warm: #8b773e;
   --accent-rgb: 59 115 103;
 }
-:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"]) {
+:root[data-style="kunpeng"] {
+  --cosmic-base: #071c29; --cosmic-base-lit: #184450; --cosmic-base-warm: #484244;
+  --cosmic-paper: #102b38f5; --cosmic-paper-lit: #1e4854f5; --cosmic-paper-warm: #42494af5;
+  --cosmic-ink: #e5f7f4; --cosmic-ink-lit: #fffbed;
+  --cosmic-muted: #9cc1c9; --cosmic-muted-lit: #b9d8d9;
+  --cosmic-accent: #8fdfda; --cosmic-accent-lit: #d4fff0; --cosmic-accent-warm: #ffe0a1;
+  --accent-rgb: 143 223 218; --skin-secondary-rgb: 76 181 195; --skin-tertiary-rgb: 252 231 187;
+}
+:root[data-theme="light"][data-style="kunpeng"] {
+  --cosmic-base: #cee6e6; --cosmic-base-lit: #d6edeb; --cosmic-base-warm: #f1e5cb;
+  --cosmic-paper: #e8f6f6f5; --cosmic-paper-lit: #effafaf5; --cosmic-paper-warm: #fff6e5f5;
+  --cosmic-ink: #16333e; --cosmic-ink-lit: #243a39;
+  --cosmic-muted: #3e626c; --cosmic-muted-lit: #49605b;
+  --cosmic-accent: #12656e; --cosmic-accent-lit: #225c60; --cosmic-accent-warm: #875219;
+  --accent-rgb: 18 101 110;
+}
+:root[data-style="kuafu"] {
+  --cosmic-base: #211420; --cosmic-base-lit: #482130; --cosmic-base-warm: #522d22;
+  --cosmic-paper: #2c1d28f5; --cosmic-paper-lit: #48283af5; --cosmic-paper-warm: #522e27f5;
+  --cosmic-ink: #fff1df; --cosmic-ink-lit: #fff6ee;
+  --cosmic-muted: #d5b3ab; --cosmic-muted-lit: #ebc3b2;
+  --cosmic-accent: #ffb986; --cosmic-accent-lit: #ffc4b7; --cosmic-accent-warm: #ffdb8f;
+  --accent-rgb: 255 185 134; --skin-secondary-rgb: 227 115 69; --skin-tertiary-rgb: 255 218 144;
+}
+:root[data-theme="light"][data-style="kuafu"] {
+  --cosmic-base: #f2e3d3; --cosmic-base-lit: #f5dfda; --cosmic-base-warm: #f7e5c6;
+  --cosmic-paper: #fcf2e7f5; --cosmic-paper-lit: #fff1ecf5; --cosmic-paper-warm: #fff4dff5;
+  --cosmic-ink: #442222; --cosmic-ink-lit: #41211d;
+  --cosmic-muted: #794944; --cosmic-muted-lit: #784836;
+  --cosmic-accent: #984320; --cosmic-accent-lit: #93313d; --cosmic-accent-warm: #873716;
+  --accent-rgb: 152 67 32;
+}
+:root[data-style="qixi"] {
+  --cosmic-base: #15152f; --cosmic-base-lit: #372e54; --cosmic-base-warm: #45304d;
+  --cosmic-paper: #201d3af5; --cosmic-paper-lit: #392d55f5; --cosmic-paper-warm: #48314ff5;
+  --cosmic-ink: #f9efff; --cosmic-ink-lit: #fff4f0;
+  --cosmic-muted: #bcb4d9; --cosmic-muted-lit: #dac8e2;
+  --cosmic-accent: #d9bdfd; --cosmic-accent-lit: #dfd5ff; --cosmic-accent-warm: #ffc2ad;
+  --accent-rgb: 217 189 253; --skin-secondary-rgb: 184 163 235; --skin-tertiary-rgb: 255 202 185;
+}
+:root[data-theme="light"][data-style="qixi"] {
+  --cosmic-base: #e7deed; --cosmic-base-lit: #e4e0f1; --cosmic-base-warm: #f9e3df;
+  --cosmic-paper: #f4edf8f5; --cosmic-paper-lit: #faf6fff5; --cosmic-paper-warm: #fff2eef5;
+  --cosmic-ink: #33284a; --cosmic-ink-lit: #3f2846;
+  --cosmic-muted: #655579; --cosmic-muted-lit: #714e66;
+  --cosmic-accent: #69488c; --cosmic-accent-lit: #584181; --cosmic-accent-warm: #8b365c;
+  --accent-rgb: 105 72 140;
+}
+:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"], [data-style="kunpeng"], [data-style="kuafu"], [data-style="qixi"]) {
   --cosmic-sky: color-mix(in srgb, var(--cosmic-base-lit), var(--cosmic-base-warm) var(--cosmic-warmth));
   --cosmic-material: color-mix(in srgb, var(--cosmic-paper-lit), var(--cosmic-paper-warm) var(--cosmic-warmth));
   --cosmic-highlight: color-mix(in srgb, var(--cosmic-accent-lit), var(--cosmic-accent-warm) var(--cosmic-warmth));
@@ -86,20 +133,29 @@
   --shadow-soft: 0 8px 28px #0001, inset 0 1px 0 var(--line);
   --shadow-overlay: 0 24px 100px #0005, inset 0 1px 0 var(--line-strong);
 }
-:root[data-theme="light"]:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"]) { --on-solid: #fff; --shadow-overlay: 0 24px 100px #242b3e30, inset 0 1px 0 var(--line-strong); }
-:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"]) .scene-depth { background: radial-gradient(ellipse at 77% 31%, var(--ambient-light), transparent 72%); }
-:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"]) .scene-veil { background: linear-gradient(90deg, var(--scene-left), color-mix(in srgb,var(--canvas) 18%,transparent) 38%, transparent 100%), linear-gradient(0deg,var(--scene-floor),transparent 72%); }
-:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"]) .allocation-panel { background: linear-gradient(135deg, var(--ambient-surface), var(--paper) 70%); box-shadow: inset 0 1px 0 var(--line-strong), 0 30px 80px #0002; }
-:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"]) .sidebar { box-shadow: 0 18px 60px #0002, inset 0 1px 0 var(--line-strong); }
-:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"]) .brand-mark { color: var(--accent); }
-:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"]) .workspace-tools { padding: 6px 9px 6px 15px; border: 1px solid var(--line); border-radius: 40px; background: var(--paper); }
-:root[data-theme="light"]:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"]) .metric-card--accent { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; }
+:root[data-theme="light"]:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"], [data-style="kunpeng"], [data-style="kuafu"], [data-style="qixi"]) { --on-solid: #fff; --shadow-overlay: 0 24px 100px #242b3e30, inset 0 1px 0 var(--line-strong); }
+:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"], [data-style="kunpeng"], [data-style="kuafu"], [data-style="qixi"]) .scene-veil { background: linear-gradient(90deg, var(--scene-left), color-mix(in srgb,var(--canvas) 18%,transparent) 38%, transparent 100%), linear-gradient(0deg,var(--scene-floor),transparent 72%); }
+:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"], [data-style="kunpeng"], [data-style="kuafu"], [data-style="qixi"]) .brand-mark { color: var(--accent); }
+.skin-preview--kunpeng { background: #0a2332; }
+.skin-preview--kuafu { background: #381729; }
+.skin-preview--qixi { background: #18132f; }
 .skin-preview--moon { background: #0b1526; }
 .skin-preview--galaxy { background: #121c20; }
 .skin-preview--nebula { background: #152b29; }
 .skin-preview > canvas { width: 100%; height: 100%; object-fit: cover; }
-.appearance-skin-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-@media (max-width: 1500px) { .scene-switcher button .scene-label { display: none; } .scene-switcher button { padding: 0 11px; } }
-@media (max-width: 680px) { .appearance-skin-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"]) .scene-depth { background: radial-gradient(ellipse at calc(42% + var(--cosmic-travel) * .2) 42%, var(--ambient-light), transparent 72%); }
+:root:is([data-style="moon"], [data-style="galaxy"], [data-style="nebula"], [data-style="kunpeng"], [data-style="kuafu"], [data-style="qixi"]) .scene-depth { background: radial-gradient(ellipse at calc(42% + var(--cosmic-travel) * .2) 42%, var(--ambient-light), transparent 72%); }
+
+/* 远景向读数一侧渐隐，保留主体及边缘的自然反光。 */
+.visual-hero:is([data-scene="kuafu"], [data-scene="kunpeng"], [data-scene="qixi"]) > canvas {
+  mask-image: linear-gradient(90deg, #0001 4%, #0003 31%, #000b 54%, #000 68%);
+}
+@media (max-width: 649px) {
+  :root:is([data-style="kunpeng"], [data-style="kuafu"], [data-style="qixi"]) .scene-veil {
+    background: linear-gradient(90deg, var(--scene-left), transparent 65%), linear-gradient(0deg, var(--scene-floor), transparent 72%);
+  }
+  .visual-hero:is([data-scene="kuafu"], [data-scene="kunpeng"], [data-scene="qixi"]) > canvas {
+    mask-image: linear-gradient(105deg, #0000 2%, #0004 34%, #000 57%), linear-gradient(#000 145px, #0005 258px, transparent 440px);
+    mask-composite: intersect;
+  }
+}

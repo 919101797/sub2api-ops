@@ -2,14 +2,23 @@ name: sub2api-quota-sync
 
 services:
   operations-console:
-    image: sub2api-operations-console:3.10.10
+    image: sub2api-operations-console:3.11.0
     container_name: sub2api-operations-console
     restart: unless-stopped
     init: true
-    env_file:
-      - .env
     environment:
-      CONFIG_PATH: /app/config.json
+      SUB2API_BASE_URL: ${SUB2API_BASE_URL:-http://sub2api:8080/api/v1}
+      SUB2API_ADMIN_API_KEY: ${SUB2API_ADMIN_API_KEY:?}
+      SUB2API_DB_HOST: ${SUB2API_DB_HOST:?}
+      SUB2API_DB_PORT: ${SUB2API_DB_PORT:-5432}
+      SUB2API_DB_NAME: ${SUB2API_DB_NAME:?}
+      SUB2API_DB_USER: ${SUB2API_DB_USER:?}
+      SUB2API_DB_PASSWORD: ${SUB2API_DB_PASSWORD:?}
+      PROMPT_AUDIT_DB_USER: ${PROMPT_AUDIT_DB_USER:?}
+      PROMPT_AUDIT_DB_PASSWORD: ${PROMPT_AUDIT_DB_PASSWORD:?}
+      PROMPT_CAPTURE_SECRET: ${PROMPT_CAPTURE_SECRET:?}
+      SESSION_KEY_BASE64: ${SESSION_KEY_BASE64:?}
+      CONFIG_PATH: /runtime-config/config.json
       STATE_PATH: /data/state.json
       PROMPT_MEDIA_PATH: /data/prompt-media
       HOST: 0.0.0.0
@@ -23,7 +32,7 @@ services:
     ports:
       - "127.0.0.1:${OPS_HOST_PORT:-3002}:8080"
     volumes:
-      - ./config.json:/app/config.json
+      - ./runtime-config:/runtime-config
       - ./data:/data
       - /var/lib/sub2api-resource-monitor:/resource-monitor:ro
       - /var/lib/sub2api-runtime-control:/runtime-control:ro
@@ -51,14 +60,18 @@ services:
         max-file: "3"
 
   ws-audit-relay:
-    image: sub2api-operations-console:3.10.10
+    image: sub2api-operations-console:3.11.0
     container_name: sub2api-ws-audit-relay
     command: ["node", "dist/server/ws-relay/index.js"]
     restart: unless-stopped
     init: true
-    env_file:
-      - .env
     environment:
+      SUB2API_DB_HOST: ${SUB2API_DB_HOST:?}
+      SUB2API_DB_PORT: ${SUB2API_DB_PORT:-5432}
+      SUB2API_DB_NAME: ${SUB2API_DB_NAME:?}
+      WS_RELAY_DB_USER: ${WS_RELAY_DB_USER:?}
+      WS_RELAY_DB_PASSWORD: ${WS_RELAY_DB_PASSWORD:?}
+      PROMPT_CAPTURE_SECRET: ${PROMPT_CAPTURE_SECRET:?}
       WS_RELAY_HOST: 0.0.0.0
       WS_RELAY_PORT: 8090
       WS_RELAY_UPSTREAM_ORIGIN: ${WS_RELAY_UPSTREAM_ORIGIN:-ws://sub2api:8080}

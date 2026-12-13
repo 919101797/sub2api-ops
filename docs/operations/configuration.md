@@ -8,7 +8,7 @@
 - [`.env.example`](../../.env.example)：Compose 部署，使用 Docker DNS 和 HTTPS。
 - [`config.example.json`](../../config.example.json)：格式版本 11，包含一个关闭的示例账号，用户峰谷策略也关闭。
 
-本地通过 `NODE_OPTIONS='--env-file=.env' npm run dev` 加载；Compose 使用 `env_file` 注入，并以 `environment` 中的值覆盖同名项。请注意 `.env` 的端口设置和 Compose 的容器内部端口不是同一层。
+本地通过 `NODE_OPTIONS='--env-file=.env' npm run dev` 加载；Compose 通过每个服务的 `environment` 分别注入所需变量。请注意 `.env` 的端口设置和 Compose 的容器内部端口不是同一层。
 
 ## 控制台环境变量
 
@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | `NODE_ENV` | 默认 `development`，部署为 `production` | 生产日志与 Origin 校验 |
 | `HOST` / `PORT` | `127.0.0.1` / `8080` | 后端监听；Compose 内为 `0.0.0.0:8080` |
-| `CONFIG_PATH` | `./config.json` | 业务配置文件；Compose 内为 `/app/config.json` |
+| `CONFIG_PATH` | `./runtime-config/config.json` | 业务配置文件；Compose 内为 `/runtime-config/config.json` |
 | `STATE_PATH` | `./data/state.json` | 自动化进度和活动；Compose 内为 `/data/state.json` |
 | `SUB2API_BASE_URL` | 默认 `http://sub2api:8080/api/v1` | 必须包含上游管理 API 的 `/api/v1` 前缀 |
 | `SUB2API_ADMIN_API_KEY` | 必填 | 服务端访问上游管理 API，不是普通用户的模型调用 Key |
@@ -51,6 +51,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 | `OPS_HOST_PORT` | `3002` | 主机回环端口映射到控制台 `8080` |
 | `WS_RELAY_HOST_PORT` | `3003` | 主机回环端口映射到 Relay `8090` |
 | `TZ` | Compose 默认 `Asia/Shanghai` | 容器时区；不代替业务策略的 `timezone` |
+| `WS_RELAY_DB_USER` / `WS_RELAY_DB_PASSWORD` | 必填 | 独立的中继身份查询角色和密码，不得复用审计写入账号 |
 | `WS_RELAY_UPSTREAM_ORIGIN` | 必填，示例 `ws://sub2api:8080` | 内部上游 origin；仅接受 ws / wss，不附路径、query 或 hash |
 | `WS_RELAY_HOST` / `WS_RELAY_PORT` | `0.0.0.0` / `8090` | Relay 监听 |
 | `WS_AUDIT_CAPTURE_URL` | 必填 | Compose 注入 `http://operations-console:8080/internal/prompts/capture/ws` |
@@ -68,7 +69,7 @@ Relay 的 `PROMPT_CAPTURE_SECRET` 必须与控制台一致。上游不得指向�
 | --- | --- |
 | `version` | 固定为 `11` |
 | `fixed_group_ids` | 不参与自动容量写入的分组，不可与账号目标重叠 |
-| `reset_sync` | 检查周期 30–86400 秒、请求超时 1–120 秒、周期偏差 0–3600 秒、用量下降容差 0–100% |
+| `reset_sync` | 检查周期 30–86400 秒、请求超时 1–120 秒、周期偏差 0–3600 秒、用量下降容差 0–100%。临期自动用卡 `auto_use_reset_credit` 默认开启，`reset_credit_lead_minutes` 默认 30 分钟 |
 | `capacity_sync` | 检查周期 60–86400 秒，最小用量百分比与最小金额变化 |
 | `prompt_audit` | 请求体 1–16 MiB；普通留存 1–365 天，风险留存 1–3650 天且不得更短 |
 | `accounts` | 至少一项；`key`、邮箱、目标分组归属必须唯一，可保持 `enabled: false` |
@@ -80,6 +81,6 @@ Relay 的 `PROMPT_CAPTURE_SECRET` 必须与控制台一致。上游不得指向�
 
 ## 持久化
 
-Compose 挂载 `config.json` 与 `data/`；应用容器以 UID / GID `1000:1000` 运行。备份需覆盖业务配置、状态、媒体、Relay 发件箱及 PostgreSQL；凭据备份单独限制访问。不要用示例文件覆盖已有配置，不要删除非空发件箱。
+Compose 挂载独立目录 `runtime-config/` 与 `data/`；应用容器以 UID / GID `1000:1000` 运行。备份需覆盖业务配置、状态、媒体、Relay 发件箱及 PostgreSQL；凭据备份单独限制访问。不要用示例文件覆盖已有配置，不要删除非空发件箱。
 
 请求大小策略独立存储于 `data/request-limits/policy.json`，通过 Ops「系统设置 → 请求限制」维护，不在 `config.json` 设置。`REQUEST_LIMITS_PATH` 是中继读取路径，Compose 默认为 `/request-limits/policy.json`；本地开发中继时指向控制台生成的实际文件。资源采样和运行参数控制器的目录与安装要求见[部署](deployment.md#资源与请求大小设置)。

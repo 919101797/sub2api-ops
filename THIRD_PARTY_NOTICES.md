@@ -1,57 +1,11 @@
-# 第三方代码与素材声明
-
-根目录 [MIT 许可证](LICENSE)适用于本项目原创代码与文档。以下第三方代码、图标和素材不在该再授权范围内，仍遵循各自条款；依赖的完整许可文本随其 npm 包提供。
-
-## React Bits
-
-- 组件：Ferrofluid、Light Tunnel
-- 项目：<https://github.com/DavidHDev/react-bits>
-- 许可证：MIT License + Commons Clause；[上游原文](https://github.com/DavidHDev/react-bits/blob/main/LICENSE.md)，完整文本另存于 [LICENSES/React-Bits.txt](LICENSES/React-Bits.txt)。
-- 本地范围：`web/src/components/open-source/Ferrofluid.tsx`、`Ferrofluid.css`、`LightTunnel.tsx`、`LightTunnel.css`。
-- 根目录 MIT 许可不覆盖这些组件；当前上游许可包含对组件自身销售、再许可和再分发的限制。
-
-组件源码取自 React Bits 官方 registry，保留来源注释，并调整了像素预算、可见性与减弱动态效果响应。
-
-MIT + Commons Clause License Condition v1.0
-
-Copyright (c) 2026 David Haz
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, and distribute the Software **as part of an application, website, or product**, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-## Commons Clause Restriction
-
-You may use this Software, including for any commercial purpose, **so long as you do not sell, sublicense, or redistribute the components themselves-whether alone, in a bundle, or as a ported version.**
-
-## No Warranty
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-## OGL
-
-- 软件包：`ogl` 1.0.11
-- 项目：<https://github.com/oframe/ogl>
-- 许可证：Unlicense
-
-完整许可证随 npm 软件包保留在运行时镜像中。
+# 第三方开源软件声明
 
 ## Motion
 
 - 软件包：`motion` 13.2.0 及其依赖
 - 项目：<https://github.com/motiondivision/motion>
 - 许可证：MIT；完整许可证随 npm 软件包保留在运行时镜像中。
-- 用途：Tab 和分段选择器的共享布局与弹簧动画。
+- 用途：控制台的视图过渡和交互动效。
 
 ## NASA 天体影像
 
@@ -71,27 +25,32 @@ SOFTWARE.
 
 ## 直接运行依赖
 
-以下版本按当前 `package-lock.json` 和包自身许可声明记录。更新依赖时复核其包内 LICENSE；表格不替代完整许可文本。
+应用与组件库依赖按各自的锁文件记录。各软件包内的许可声明及字体授权继续有效。
 
-| 软件包 | 锁定版本 | 包声明的许可证 |
+| 软件包 | 锁定版本 | 许可 |
 | --- | --- | --- |
 | `@fastify/helmet` | 13.1.0 | MIT |
 | `@fastify/rate-limit` | 11.2.0 | MIT |
 | `@fastify/secure-session` | 8.3.0 | MIT |
 | `@fastify/static` | 10.1.3 | MIT |
+| `@fontsource-variable/manrope` | 5.3.2 | OFL-1.1 |
+| `@fontsource/ibm-plex-mono` | 5.3.2 | OFL-1.1 |
+| `@heroicons/react` | 2.2.0 | MIT |
 | `@icons-pack/react-simple-icons` | 13.15.1 | MIT |
+| `@internationalized/date` | 3.12.4 | Apache-2.0 |
 | `@marsidev/react-turnstile` | 1.6.0 | MIT |
 | `@tanstack/react-query` | 5.101.4 | MIT |
 | `chinese-days` | 1.5.9 | MIT |
 | `fastify` | 5.12.0 | MIT |
 | `lucide-react` | 1.33.0 | ISC |
 | `motion` | 13.2.0 | MIT |
-| `ogl` | 1.0.11 | Unlicense |
 | `pg` | 8.23.0 | MIT |
 | `react` | 19.2.8 | MIT |
+| `react-aria-components` | 1.23.0 | Apache-2.0 |
 | `react-dom` | 19.2.8 | MIT |
 | `react-router-dom` | 7.18.2 | MIT |
 | `react-select` | 5.10.2 | MIT |
+| `stream-json` | 3.9.0 | BSD-3-Clause |
 | `ws` | 8.21.3 | MIT |
 | `zod` | 4.4.3 | MIT |
 

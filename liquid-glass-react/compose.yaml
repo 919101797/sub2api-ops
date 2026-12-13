@@ -1,0 +1,39 @@
+name: liquid-glass-react
+services:
+  dev:
+    profiles: [dev]
+    image: liquid-glass-storybook:dev
+    build:
+      context: .
+      target: development
+    ports:
+      - "127.0.0.1:6006:6006"
+    volumes:
+      - ./src:/storybook/src:ro
+      - ./stories:/storybook/stories:ro
+      - ./.storybook:/storybook/.storybook:ro
+      - ./lab:/storybook/lab:ro
+      - ./style.css:/storybook/style.css:ro
+      - ./tests:/storybook/tests:ro
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: test
+    image: liquid-glass-storybook:test
+  preview:
+    profiles: [preview]
+    image: liquid-glass-storybook:preview
+    build:
+      context: .
+      target: preview
+    ports:
+      - "127.0.0.1:6007:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/index.json"]
+      interval: 10s
+      timeout: 3s
+      retries: 5

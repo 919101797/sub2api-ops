@@ -1,11 +1,13 @@
 import { hash } from './cosmicTextures'
 import { rgba, type DrawScene, type Palette } from './types'
 export const TAU = Math.PI * 2
-export const stars = Array.from({ length: 170 }, (_, i) => ({
+const stars = Array.from({ length: 170 }, (_, i) => ({
   x: hash(i, 4),
   y: hash(i, 9),
   z: hash(i, 18),
-  r: hash(i, 22),
+  size: hash(i, 22) > 0.94 ? 1.7 : 1.05,
+  dark: rgba([218, 230, 235], 0.1 + hash(i, 22) * 0.5),
+  light: rgba([46, 74, 90], 0.1 + hash(i, 22) * 0.5),
 }))
 export function glow(
   ctx: CanvasRenderingContext2D,
@@ -28,8 +30,8 @@ export const drawStars: DrawScene = (ctx, motion, width, height, _time, palette)
     const depth = motion.sceneProgress * s.z
     const x = (s.x * width + (s.x - 0.75) * depth * width * 0.12 + (motion.x - 0.5) * s.z * 14 + width) % width
     const y = (s.y * height + (s.y - 0.35) * depth * height * 0.09 + (motion.y - 0.5) * s.z * 10 + height) % height
-    ctx.fillStyle = rgba(palette.dark ? [218, 230, 235] : [46, 74, 90], 0.1 + s.r * 0.5)
-    ctx.fillRect(x, y, s.r > 0.94 ? 1.7 : 1.05, s.r > 0.94 ? 1.7 : 1.05)
+    ctx.fillStyle = palette.dark ? s.dark : s.light
+    ctx.fillRect(x, y, s.size, s.size)
   }
 }
 export function star(

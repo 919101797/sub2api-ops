@@ -1,8 +1,11 @@
 // @vitest-environment node
 
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { parseServiceConfig } from './config.js'
+import { parseServiceConfig, toRawConfig, fromRawConfig, loadConfig, saveConfig } from './config.js'
 
 const valid = {
   version: 11 as const,
@@ -26,6 +29,35 @@ const valid = {
 }
 
 describe('parseServiceConfig', () => {
+  it('场景-004-22：重置卡默认提前 30 分钟，用卡开关与分钟数独立持久化', () => {
+    const parse = (fields: object) => parseServiceConfig({ ...valid, resetSync: { ...valid.resetSync, ...fields } })
+    expect(parse({}).resetSync).toMatchObject({ autoUseResetCredit: true, resetCreditLeadMinutes: 30 })
+    const edited = { autoUseResetCredit: false, resetCreditLeadMinutes: 15 }
+    const raw = toRawConfig(parse(edited))
+    expect(raw.reset_sync).toMatchObject({ auto_use_reset_credit: false, reset_credit_lead_minutes: 15 })
+    expect(fromRawConfig(raw).resetSync).toMatchObject(edited)
+    for (const resetCreditLeadMinutes of [0, -1, 0.5, '3', null]) expect(() => parse({ resetCreditLeadMinutes })).toThrow()
+    expect(() => parse({ autoUseResetCredit: 'false' })).toThrow()
+  })
+
+  it('场景-004-22：配置文件缺省时启用，关闭后重启保留自定义分钟', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'ops-credit-config-'))
+    try {
+      const path = join(directory, 'settings.json')
+      const raw = toRawConfig(parseServiceConfig(valid))
+      const { auto_use_reset_credit, reset_credit_lead_minutes, ...reset_sync } = raw.reset_sync
+      await writeFile(path, JSON.stringify({ ...raw, reset_sync }))
+      const config = await loadConfig(path)
+      expect(config.resetSync).toMatchObject({ autoUseResetCredit: true, resetCreditLeadMinutes: 30 })
+      config.resetSync.autoUseResetCredit = false
+      config.resetSync.resetCreditLeadMinutes = 15
+      await saveConfig(path, config)
+      expect(await loadConfig(path)).toEqual(config)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('normalizes email addresses and accepts the version 11 settings contract', () => {
     expect(parseServiceConfig(valid).accounts[0]?.email).toBe('admin@example.com')
     expect(parseServiceConfig(valid).accounts[0]).toMatchObject({ reserveMode: 'usd', reserveValue: 140 })

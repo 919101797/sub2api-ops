@@ -4,14 +4,10 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 import type { DashboardResponse, SessionUser } from '@shared/contracts'
 import { AppShell } from '@/components/AppShell'
-import { ErrorPanel, LoadingScreen } from '@/components/ui'
+import { Button, ErrorPanel, LoadingScreen } from '@/components/ui'
 import { ApiError, api } from '@/lib/api'
 
-const overviewPagePromise = import('@/pages/OverviewPage')
-const OverviewPage = lazy(async () => {
-  const page = await overviewPagePromise
-  return { default: page.OverviewPage }
-})
+const OverviewPage = lazy(() => import('@/pages/OverviewPage').then((page) => ({ default: page.OverviewPage })))
 
 const AccountsPage = lazy(() => import('@/pages/AccountsPage').then((page) => ({ default: page.AccountsPage })))
 const InputHealthPage = lazy(() =>
@@ -50,7 +46,7 @@ function Console({
       </div>
     )
   return (
-    <AppShell user={user} onLogout={onLogout} logoutBusy={logoutBusy}>
+    <AppShell user={user} accounts={dashboard.data.accounts} onLogout={onLogout} logoutBusy={logoutBusy}>
       {logoutError && (
         <div className="form-error" role="alert">
           退出失败：{logoutError}，请重试。
@@ -59,13 +55,20 @@ function Console({
       {dashboard.error && (
         <div className="stale-data-notice" role="alert">
           自动刷新失败，当前展示上次成功获取的数据。
-          <button type="button" onClick={() => void dashboard.refetch()}>
+          <Button variant="quiet" onClick={() => void dashboard.refetch()}>
             重试
-          </button>
+          </Button>
         </div>
       )}
       <Routes>
-        <Route path="/resources" element={<Suspense fallback={<LoadingScreen />}><ResourcesPage /></Suspense>} />
+        <Route
+          path="/resources"
+          element={
+            <Suspense fallback={<LoadingScreen />}>
+              <ResourcesPage />
+            </Suspense>
+          }
+        />
         <Route
           path="/"
           element={
@@ -115,7 +118,17 @@ function Console({
 export function App() {
   const queryClient = useQueryClient()
   const [sessionUser, setSessionUser] = useState<SessionUser | null>(null)
-  const bootstrap = useQuery({ queryKey: ['bootstrap'], queryFn: api.bootstrap, retry: false, staleTime: Infinity })
+  // OAuth 回调先由登录页清除地址中的凭据。后续登录成功直接使用交换得到的身份。
+  const [callback] = useState(() => window.location.pathname.endsWith('/auth/callback'))
+  const bootstrap = useQuery({
+    queryKey: ['bootstrap'],
+    queryFn: api.bootstrap,
+    enabled: !callback && !sessionUser,
+    staleTime: Infinity,
+    retry: false,
+    refetchInterval: ({ state: { error } }) =>
+      error && (!(error instanceof ApiError) || error.status >= 500) ? 15_000 : false,
+  })
   const user = sessionUser ?? bootstrap.data?.user ?? null
   useEffect(() => {
     const handleUnauthorized = () => {
@@ -135,9 +148,18 @@ export function App() {
     },
   })
   const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/'
+  const failure = bootstrap.error
+  if (!user && failure && !(failure instanceof ApiError && failure.sessionRevoked)) {
+    return (
+      <main className="session-recovery">
+        <ErrorPanel message={failure.message} onRetry={() => void bootstrap.refetch()} />
+      </main>
+    )
+  }
+
   return (
     <BrowserRouter basename={basename}>
-      {bootstrap.isPending && !sessionUser ? (
+      {bootstrap.isPending && !callback && !sessionUser ? (
         <LoadingScreen />
       ) : user ? (
         <Console
@@ -152,9 +174,9 @@ export function App() {
           <LoginPage onAuthenticated={(authenticated) => setSessionUser(authenticated)} />
         </Suspense>
       )}
-      {bootstrap.error && !(bootstrap.error instanceof ApiError && bootstrap.error.status === 401) && !user && (
+      {!user && failure instanceof ApiError && failure.status === 403 && (
         <div className="session-warning" role="alert">
-          {bootstrap.error.message}
+          {failure.message}
         </div>
       )}
     </BrowserRouter>

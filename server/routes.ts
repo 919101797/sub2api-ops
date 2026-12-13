@@ -1,9 +1,10 @@
-import { createReadStream } from 'node:fs'
+import { findPackageJSON } from 'node:module'
+import { createReadStream, readFileSync } from 'node:fs'
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 
-import type { AccountRuntime, AnalyticsRange, DashboardResponse, JobKind, PromptAuditRange } from '../shared/contracts.js'
+import type { AccountRuntime, AnalyticsRange, DashboardResponse, PromptAuditRange } from '../shared/contracts.js'
 import { AnalyticsRepository } from './analytics.js'
 import type { AnalyticsCycleWindow } from './analytics.js'
 import { AutomationEngine } from './automation/engine.js'
@@ -17,6 +18,7 @@ import type { RequestLimitsStore } from './request-limits/policy.js'
 import { registerRuntimeRoutes } from './runtime-control/routes.js'
 import { registerResourceRoutes } from './resource-monitor/repository.js'
 
+const version = (JSON.parse(readFileSync(findPackageJSON('.', import.meta.url)!, 'utf8')) as { version: string }).version
 const loginSchema = z.object({
   email: z.email(),
   password: z.string().min(1),
@@ -132,7 +134,7 @@ async function handle<T>(reply: FastifyReply, task: () => Promise<T>): Promise<v
     await reply.send(await task())
   } catch (error) {
     const response = errorResponse(error)
-    if (response.status >= 500) reply.log.error({ err: error }, response.message)
+    if (response.status >= 500) reply.log.error({status: response.status}, '运维请求失败')
     await reply.code(response.status).send({ error: response.message })
   }
 }
@@ -147,6 +149,7 @@ export async function registerRoutes(
     auth: AuthService
     analytics: AnalyticsRepository
     promptAuditRepository: PromptAuditRepository
+    auditStats: () => object
     startedAt: string
     requestLimits: RequestLimitsStore
   },
@@ -193,17 +196,18 @@ export async function registerRoutes(
 
   const dashboardResponse = async (): Promise<DashboardResponse> => {
     const state = store.snapshot()
-    const jobs = Object.values(state.jobs)
+    const jobs = engine.jobs()
     const config = engine.getConfig()
     refreshInfrastructure(config.accounts)
     return {
       generatedAt: new Date().toISOString(),
       service: {
-        health: jobs.some((job) => job.health === 'degraded') ? 'degraded' : 'healthy',
-        version: '3.10.6',
+        health: store.storageError || jobs.some((job) => job.health === 'degraded') ? 'degraded' : 'healthy',
+        version,
         startedAt,
       },
       config,
+      configRevision: engine.revision,
       accounts: Object.values(state.accounts),
       infrastructure: infrastructureCache.value,
       jobs,
@@ -212,9 +216,10 @@ export async function registerRoutes(
   }
 
   app.get('/health', async (_request, reply) => {
-    const jobs = Object.values(store.snapshot().jobs)
-    const healthy = jobs.every((job) => job.health !== 'degraded')
-    await reply.code(healthy ? 200 : 503).send({ status: healthy ? 'healthy' : 'degraded', jobs })
+    const jobs = engine.jobs()
+    const healthy = !store.storageError && jobs.every((job) => job.health !== 'degraded')
+    await reply.code(healthy ? 200 : 503).send({ status: healthy ? 'healthy' : 'degraded', reachable: true, version,
+      jobs: jobs.map(({message: _privateMessage, ...job}) => job), storageError: store.storageError, audit: dependencies.auditStats() })
   })
 
   app.get(`${apiPrefix}/auth/config`, async (_request, reply) => {
@@ -318,8 +323,10 @@ export async function registerRoutes(
       const query = analyticsQuerySchema.parse(request.query)
       const configured = engine.getConfig().accounts.find((account) => account.key === accountKey)
       if (!configured) throw new Sub2ApiError('该账号不在当前运维配置中', 404)
-      const account = await client.resolveOpenAIAccount(configured.email)
-      const runtime = store.snapshot().accounts[accountKey]
+      const revision = engine.revision
+      const account = await client.resolveOpenAIAccount(configured.email, revision + ':' + accountKey)
+      if (revision !== engine.revision) throw new Sub2ApiError('账号配置已变化，请刷新', 409)
+      const runtime = store.account(accountKey)
       const cycle = query.range === 'cycle'
         ? analyticsCycle(runtime, query.cycleResetAt!)
         : undefined
@@ -336,9 +343,9 @@ export async function registerRoutes(
     })
   })
 
-  app.get(`${apiPrefix}/prompts`, { preHandler: protectedRoute }, async (request, reply) => {
+  app.post(`${apiPrefix}/prompts/query`, { preHandler: protectedRoute }, async (request, reply) => {
     await handle(reply, async () => {
-      const query = promptAuditQuerySchema.parse(request.query)
+      const query = promptAuditQuerySchema.parse(request.body)
       return promptAuditRepository.list({
         range: query.range as PromptAuditRange,
         statuses: query.statuses,
@@ -377,6 +384,7 @@ export async function registerRoutes(
           deletedRecords: result.deletedRecords,
           deletedImages: result.deletedImages,
           freedImageBytes: result.freedImageBytes,
+          pendingImages: result.pendingImages,
         },
       })
       return result
@@ -402,7 +410,8 @@ export async function registerRoutes(
   app.get(`${apiPrefix}/prompts/sessions/:fingerprint`, { preHandler: protectedRoute }, async (request, reply) => {
     await handle(reply, async () => {
       const { fingerprint } = promptAuditSessionParamsSchema.parse(request.params)
-      const session = await promptAuditRepository.session(fingerprint)
+      const { cursor } = z.object({cursor:z.string().regex(/^\d{1,18}\.\d{1,18}\.\d{1,18}$/).optional()}).parse(request.query)
+      const session = await promptAuditRepository.session(fingerprint, cursor)
       if (!session) throw new Sub2ApiError('该会话不存在或记录已过期', 404)
       return session
     })
@@ -420,15 +429,35 @@ export async function registerRoutes(
   app.post(`${apiPrefix}/prompts/users/:userId/unban`, { preHandler: protectedRoute }, async (request, reply) => {
     await handle(reply, async () => {
       const { userId } = promptAuditUserParamsSchema.parse(request.params)
-      await client.unbanRiskControlledUser(userId)
+      const actor = auth.sessionUser(request).email
+      let success = false
+      try {
+        await client.unbanRiskControlledUser(userId)
+        success = true
+      } finally {
+        await store.addEvent({ category: 'prompt_audit', severity: success ? 'success' : 'error',
+          summary: actor + ' 解封用户 ' + userId + (success ? ' 成功' : ' 失败'),
+          details: { actor, userId, success } })
+      }
       return { ok: true, userId }
+    })
+  })
+
+  app.post(`${apiPrefix}/reset/confirm`, { preHandler: protectedRoute }, async (request, reply) => {
+    await handle(reply, async () => {
+      const input = z.object({ key: analyticsParamsSchema.shape.accountKey, eventId: z.uuid(),
+        subscriptionId: z.number().int().positive(), decision: z.enum(['completed', 'retry']) }).parse(request.body)
+      await engine.confirmReset(input.key, input.eventId, input.subscriptionId, input.decision, auth.sessionUser(request).email)
+      return { ok: true }
     })
   })
 
   app.post(`${apiPrefix}/run`, { preHandler: protectedRoute }, async (request, reply) => {
     await handle(reply, async () => {
       const { kind } = runSchema.parse(request.body)
-      void engine.run(kind as JobKind, true).catch((error) => request.log.error({ err: error }, 'manual job failed'))
+      if (!engine.tryRun(kind, () => request.log.error('手动执行任务失败'))) {
+        throw new Sub2ApiError('任务正在运行，请稍后查看结果', 409)
+      }
       return { accepted: true, kind }
     })
   })
@@ -436,22 +465,24 @@ export async function registerRoutes(
   app.put(`${apiPrefix}/config`, { preHandler: protectedRoute }, async (request, reply) => {
     await handle(reply, async () => {
       const config = parseServiceConfig(request.body)
-      await promptAuditRepository.configureRetention(
-        config.promptAudit.normalRetentionDays,
-        config.promptAudit.riskRetentionDays,
-      )
-      await engine.replaceConfig(config)
+      const warning = await engine.replaceConfig(config, request.headers['if-match'] ?? '', async previous => {
+        const { normalRetentionDays, riskRetentionDays } = config.promptAudit
+        if (normalRetentionDays !== previous.promptAudit.normalRetentionDays || riskRetentionDays !== previous.promptAudit.riskRetentionDays) {
+          await promptAuditRepository.configureRetention(normalRetentionDays, riskRetentionDays)
+        }
+      })
+      const revision = engine.revision
       await store.addEvent({
-        severity: 'success',
+        severity: warning ? 'warning' : 'success',
         category: 'configuration',
-        summary: '运维自动化配置已更新',
+        summary: warning ?? '运维自动化配置已更新',
         details: {
           accounts: config.accounts.map((account) => account.email),
           promptAuditRetention: config.promptAudit,
           userConcurrencySchedule: config.userConcurrencySchedule,
         },
       })
-      return config
+      return { config, revision, warning }
     })
   })
 }

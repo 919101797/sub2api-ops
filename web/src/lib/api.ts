@@ -26,24 +26,28 @@ import type { ResourcesResponse } from '@shared/resources'
 const API_BASE = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/api`
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  readonly sessionRevoked: boolean
+
+  constructor(message: string, readonly status: number, code?: string) {
     super(message)
     this.name = 'ApiError'
+    this.sessionRevoked = status === 401 || (status === 403 && code === 'session_revoked')
   }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     credentials: 'same-origin',
-    headers: { 'content-type': 'application/json', ...init?.headers },
     ...init,
+    headers: { 'content-type': 'application/json', ...init?.headers },
   })
-  const body = await response.json().catch(() => ({})) as { error?: string }
+  const body = await response.json().catch(() => ({})) as { error?: string; code?: string }
   if (!response.ok) {
-    if (response.status === 401 && path !== '/bootstrap' && path !== '/auth/login') {
+    const error = new ApiError(body.error ?? `请求失败 (${response.status})`, response.status, body.code)
+    if (error.sessionRevoked && path !== '/bootstrap' && path !== '/auth/login') {
       window.dispatchEvent(new Event('sub2api-ops:unauthorized'))
     }
-    throw new ApiError(body.error ?? `请求失败 (${response.status})`, response.status)
+    throw error
   }
   return body as T
 }
@@ -88,10 +92,12 @@ export const api = {
     if (input.groupId !== null) query.set('groupId', String(input.groupId))
     if (input.startAt) query.set('startAt', input.startAt)
     if (input.endAt) query.set('endAt', input.endAt)
-    return request<PromptAuditListResponse>(`/prompts?${query.toString()}`)
+    return request<PromptAuditListResponse>('/prompts/query', {
+      method: 'POST', body: JSON.stringify(Object.fromEntries(query)),
+    })
   },
   promptFilterOptions: () => request<PromptAuditFilterOptionsResponse>('/prompts/filter-options'),
-  promptSession: (fingerprint: string) => request<PromptAuditSessionResponse>(`/prompts/sessions/${encodeURIComponent(fingerprint)}`),
+  promptSession: (fingerprint: string, cursor?: string) => request<PromptAuditSessionResponse>(`/prompts/sessions/${encodeURIComponent(fingerprint)}${cursor ? '?cursor=' + encodeURIComponent(cursor) : ''}`),
   promptDetail: (id: string) => request<PromptAuditRecordDetail>(`/prompts/${encodeURIComponent(id)}`),
   promptMediaUrl: (mediaId: number) => `${API_BASE}/prompts/media/${mediaId}`,
   promptStorage: () => request<PromptAuditStorageResponse>('/prompts/storage'),
@@ -108,7 +114,10 @@ export const api = {
     method: 'POST',
     body: JSON.stringify({ kind }),
   }),
-  saveConfig: (config: ServiceConfig) => request<ServiceConfig>('/config', {
+  confirmReset: (input: {key: string; eventId: string; subscriptionId: number; decision: 'completed' | 'retry'}) =>
+    request<{ok: true}>('/reset/confirm', {method: 'POST', body: JSON.stringify(input)}),
+  saveConfig: (config: ServiceConfig, revision: string) => request<{config: ServiceConfig; revision: string; warning?: string}>('/config', {
+    headers: { 'if-match': revision },
     method: 'PUT',
     body: JSON.stringify(config),
   }),

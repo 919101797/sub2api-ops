@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 import { App } from './App'
 import { AppearanceProvider, initializeAppearance } from './components/Appearance'
+import '@liquid-glass/react/style.css'
 import './styles.css'
 
 const queryClient = new QueryClient({

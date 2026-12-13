@@ -80,6 +80,12 @@ CREATE TABLE IF NOT EXISTS sub2api_ops.prompt_media (
 
 CREATE INDEX IF NOT EXISTS idx_ops_prompt_media_record ON sub2api_ops.prompt_media(prompt_record_id);
 
+CREATE TABLE IF NOT EXISTS sub2api_ops.pending_media_deletes (
+  relative_path VARCHAR(512) PRIMARY KEY,
+  byte_size BIGINT NOT NULL,
+  batch_id UUID NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sub2api_ops.prompt_audit_control (
   singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
   purge_before TIMESTAMPTZ NOT NULL DEFAULT '1970-01-01T00:00:00Z',
@@ -131,6 +137,20 @@ AS $$
   LIMIT 1
 $$;
 
+-- 中继只需用户编号，不授予审计库读写权限或完整身份解析函数的执行权限。
+CREATE OR REPLACE FUNCTION sub2api_ops.resolve_gateway_user(candidate TEXT)
+RETURNS TABLE (user_id BIGINT)
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog
+AS $$
+  SELECT identity_row.user_id FROM sub2api_ops.resolve_api_key(candidate) AS identity_row
+$$;
+REVOKE ALL ON FUNCTION sub2api_ops.resolve_gateway_user(TEXT) FROM PUBLIC;
+GRANT USAGE ON SCHEMA sub2api_ops TO sub2api_ops_relay;
+GRANT EXECUTE ON FUNCTION sub2api_ops.resolve_gateway_user(TEXT) TO sub2api_ops_relay;
+
 CREATE OR REPLACE FUNCTION sub2api_ops.resolve_user_status(candidate BIGINT)
 RETURNS VARCHAR
 LANGUAGE SQL
@@ -146,6 +166,8 @@ AS $$
 $$;
 
 ALTER TABLE sub2api_ops.prompt_records OWNER TO sub2api_ops_writer;
+ALTER TABLE sub2api_ops.pending_media_deletes OWNER TO sub2api_ops_writer;
+GRANT SELECT, INSERT, DELETE ON sub2api_ops.pending_media_deletes TO sub2api_ops_writer;
 ALTER TABLE sub2api_ops.prompt_media OWNER TO sub2api_ops_writer;
 ALTER TABLE sub2api_ops.prompt_audit_control OWNER TO sub2api_ops_writer;
 GRANT USAGE ON SCHEMA sub2api_ops TO sub2api_ops_writer;

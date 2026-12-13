@@ -23,7 +23,7 @@ describe('shared account analytics', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  it('场景-005-05：合并相同范围的在途查询并保留原有指标和零用量用户', async () => {
+  it('场景-005-05/09：合并相同范围的在途查询并保留命中率、吞吐和零用量用户', async () => {
     let finish!: (value: { rows: object[] }) => void
     const pending = new Promise<{ rows: object[] }>((resolve) => { finish = resolve })
     database.query.mockImplementation((sql: string) => sql.includes('FROM usage_logs')
@@ -47,7 +47,12 @@ describe('shared account analytics', () => {
       averageFirstTokenMs: 200, averageDurationMs: 1200, usersWithUsage: 1,
       requestTypes: { websocket: 1, stream: 1, sync: 0, live: 0, other: 0 } })
     expect(left.users).toHaveLength(2)
-    expect(left.users[1]).toMatchObject({ userId: 2, requests: 0, costUsd: 0, models: [] })
+    expect(left.cacheHitRate).toBeCloseTo(100 / 3)
+    expect(left.users[0]?.models[0]?.cacheHitRate).toBeCloseTo(100 / 3)
+    expect(left.users[1]).toMatchObject({
+      userId: 2, requests: 0, costUsd: 0, models: [], cacheHitRate: null, averageTps: null,
+      averageFirstTokenMs: null, averageDurationMs: null,
+    })
   })
 
   it('场景-005-06：30 秒内复用实际统计窗口，到期重新读取', async () => {

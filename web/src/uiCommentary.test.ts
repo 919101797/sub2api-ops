@@ -19,6 +19,10 @@ describe('console UI commentary', () => {
 
   it('removes the repeated explanatory copy called out in the operations modules', () => {
     const repeatedCommentary = [
+      '当账号产生新请求后，用户和模型数据会出现在这里',
+      '调整时间范围、状态或搜索条件后再试',
+      '这些分组的周限不会被自动化写入',
+      '按账号的实际上游请求聚合',
       '用图表先判断周限压力与容量差异',
       '与上游 OpenAI 周限和 sub2api standard cost 保持同步',
       '越靠近 100%，越需要留意新周期和容量写入',
@@ -37,6 +41,7 @@ describe('console UI commentary', () => {
     expect(pageSources['./pages/OverviewPage.tsx']).toContain('数据生成于')
     expect(pageSources['./pages/ActivityPage.tsx']).toContain('最多保留 500 条')
     expect(pageSources['./pages/LoginPage.tsx']).toContain('6 位代码')
+    expect(pageSources['./pages/LoginPage.tsx']).not.toContain('都有引力')
     expect(componentSources['./components/ui.tsx']).toContain('role="alert"')
   })
 

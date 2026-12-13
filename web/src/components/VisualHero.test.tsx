@@ -1,6 +1,6 @@
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { AppearanceProvider, SceneSwitcher, useAppearance } from './Appearance'
+import { AppearanceProvider, useAppearance } from './Appearance'
 import { VisualHero } from './VisualHero'
 const textureLoading = vi.hoisted(() => ({ prepare: vi.fn<() => Promise<void[]>>(() => Promise.resolve([])) }))
 
@@ -20,9 +20,10 @@ it('场景-008-22：日蚀由明显偏食进入完整日冕，退回时保持大
   vi.stubGlobal('cancelAnimationFrame', (key: number) => frames.delete(key))
   vi.stubGlobal('CanvasRenderingContext2D', class {})
   const gradient = { addColorStop() {} }
+  const paint = vi.fn()
   const context = new Proxy(
     {},
-    { get: (_, key) => (String(key).includes('Gradient') ? () => gradient : () => {}), set: () => true },
+    { get: (_, key) => key === 'clearRect' ? paint : String(key).includes('Gradient') ? () => gradient : () => {}, set: () => true },
   )
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as CanvasRenderingContext2D)
   const bounds = vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({
@@ -49,13 +50,22 @@ it('场景-008-22：日蚀由明显偏食进入完整日冕，退回时保持大
   const { unmount, rerender } = render(
     <AppearanceProvider initialPreference={{ theme: 'dark', style: 'orbital' }}>
       <VisualHero />
+      <button>打开外观</button>
     </AppearanceProvider>,
   )
   const hero = document.querySelector<HTMLElement>('.visual-hero')!
   const start = Number(hero.dataset.eclipseProgress)
   expect(document.documentElement.style.getPropertyValue('--eclipse-darkness')).toBe('0%')
   act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 1232, clientY: 310 })))
+  expect(hero.dataset.eclipseTarget).toBe('totality')
+  act(() => document.querySelector('button')!.dispatchEvent(
+    new MouseEvent('pointermove', { bubbles: true, clientX: 1232, clientY: 310 }),
+  ))
+  expect(hero.dataset.eclipseTarget).toBe('partial')
+  act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 1232, clientY: 310 })))
+  paint.mockClear()
   advance()
+  expect(paint).toHaveBeenCalledTimes(180)
   expect(Number(hero.dataset.eclipseProgress)).toBeGreaterThan(0.98)
   expect(document.documentElement.style.getPropertyValue('--eclipse-darkness')).toBe('100%')
   expect(Number(hero.dataset.eclipseProgress) - start).toBeGreaterThan(0.4)
@@ -111,12 +121,17 @@ vi.mock('./scenes/cosmicTextures', async (importOriginal) => {
   }
 })
 
+function RepeatScene() {
+  const { style, setStyle } = useAppearance()
+  return <button aria-label="再次激活当前主题" onClick={() => setStyle(style)} />
+}
+
 function ToggleTheme() {
   const { setTheme } = useAppearance()
   return <button onClick={() => setTheme('light')}>测试明亮模式</button>
 }
 
-it.each(['moon', 'nebula', 'galaxy', 'quantum', 'aurora', 'tidal'] as const)('场景-008-26/29：%s 由操作推进、回退，落稳休眠，切换释放', async (style) => {
+it.each(['moon', 'nebula', 'galaxy', 'quantum', 'aurora'] as const)('场景-008-26/29：%s 由操作推进、回退，落稳休眠，切换释放', async (style) => {
   let id = 0,
     time = performance.now()
   const frames = new Map<number, FrameRequestCallback>()
@@ -127,9 +142,10 @@ it.each(['moon', 'nebula', 'galaxy', 'quantum', 'aurora', 'tidal'] as const)('�
   vi.stubGlobal('cancelAnimationFrame', (key: number) => frames.delete(key))
   vi.stubGlobal('CanvasRenderingContext2D', class {})
   const gradient = { addColorStop() {} }
+  const paint = vi.fn()
   const context = new Proxy(
     {},
-    { get: (_, key) => (String(key).includes('Gradient') ? () => gradient : () => {}), set: () => true },
+    { get: (_, key) => key === 'clearRect' ? paint : String(key).includes('Gradient') ? () => gradient : () => {}, set: () => true },
   )
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as CanvasRenderingContext2D)
   const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
@@ -143,10 +159,10 @@ it.each(['moon', 'nebula', 'galaxy', 'quantum', 'aurora', 'tidal'] as const)('�
     height: 1000,
     toJSON: () => ({}),
   })
-  const advance = (count: number) =>
+  const advance = (count: number, step = 40) =>
     act(() => {
       for (let i = 0; i < count; i++) {
-        time += 40
+        time += step
         const pending = [...frames.values()]
         frames.clear()
         pending.forEach((callback) => callback(time))
@@ -156,7 +172,7 @@ it.each(['moon', 'nebula', 'galaxy', 'quantum', 'aurora', 'tidal'] as const)('�
     <AppearanceProvider initialPreference={{ theme: 'dark', style }}>
       <VisualHero />
       <button className="business-action">刷新数据</button>
-      <SceneSwitcher />
+      <RepeatScene />
       <ToggleTheme />
     </AppearanceProvider>,
   )
@@ -169,7 +185,9 @@ it.each(['moon', 'nebula', 'galaxy', 'quantum', 'aurora', 'tidal'] as const)('�
   expect(frames.size).toBe(0)
   const center: [number, number] = style === 'moon' ? [1248, 220] : style === 'galaxy' || style === 'nebula' ? [1184, style === 'galaxy' ? 340 : 300] : [1232, 310]
   act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: center[0], clientY: center[1] })))
-  advance(20)
+  paint.mockClear()
+  advance(48, 1000 / 60)
+  expect(paint).toHaveBeenCalledTimes(48)
   expect(Number(hero.dataset.sceneProgress)).toBeGreaterThan(0.025)
   const before = Number(hero.dataset.sceneProgress)
   act(() =>
@@ -178,8 +196,9 @@ it.each(['moon', 'nebula', 'galaxy', 'quantum', 'aurora', 'tidal'] as const)('�
       .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 1232, clientY: 310 })),
   )
   advance(1)
-  if (['moon', 'galaxy', 'nebula'].includes(style)) expect(Math.abs(Number(hero.dataset.sceneProgress) - before)).toBeLessThan(0.02)
-  else expect(Number(hero.dataset.sceneProgress)).toBeLessThan(before)
+  const braking = Number(hero.dataset.sceneProgress)
+  expect(braking).toBeGreaterThan(before)
+  expect(braking - before).toBeLessThan(0.055)
   advance(30)
   expect(Number(hero.dataset.sceneProgress)).toBeLessThan(before)
   let visibility: DocumentVisibilityState = 'hidden'
@@ -206,7 +225,7 @@ it.each(['moon', 'nebula', 'galaxy', 'quantum', 'aurora', 'tidal'] as const)('�
   expect(frames.size).toBe(0)
   const measurementCount = bounds.mock.calls.length
   expect(hero.dataset.sceneProgress).toBe('0.000')
-  const replayLabel = { moon: '切换到奔月', galaxy: '切换到星河爆炸', nebula: '切换到星云潮生', quantum: '切换到流光', aurora: '切换到极光', tidal: '切换到潮汐' }[style]
+  const replayLabel = '再次激活当前主题'
   act(() => container.querySelector<HTMLButtonElement>(`button[aria-label="${replayLabel}"]`)!.click())
   expect(Number(hero.dataset.sceneProgress)).toBeLessThan(0.01)
   expect(frames.size).toBe(1)
@@ -231,7 +250,7 @@ it.each(['moon', 'nebula', 'galaxy', 'quantum', 'aurora', 'tidal'] as const)('�
   expect(frames.size).toBe(0)
 })
 
-it('场景-008-41：素材解码期间不提前播放，准备完成后从原进度接续叙事', async () => {
+it.each(['galaxy', 'kunpeng', 'kuafu', 'qixi'] as const)('场景-008-41：%s 素材解码期间不提前播放，准备完成后从原进度接续叙事', async (style) => {
   let resolveTextures!: (value: void[]) => void
   textureLoading.prepare.mockImplementationOnce(() => new Promise(resolve => { resolveTextures = resolve }))
   const frames = new Map<number, FrameRequestCallback>()
@@ -243,9 +262,9 @@ it('场景-008-41：素材解码期间不提前播放，准备完成后从原进
   const context = new Proxy({}, { get: (_, key) => String(key).includes('Gradient') ? () => gradient : () => {}, set: () => true })
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as CanvasRenderingContext2D)
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 1600, height: 1000 } as DOMRect)
-  const { container } = render(<AppearanceProvider initialPreference={{theme:'dark',style:'galaxy'}}><VisualHero/><SceneSwitcher/></AppearanceProvider>)
+  const { container } = render(<AppearanceProvider initialPreference={{theme:'dark',style}}><VisualHero/><RepeatScene/></AppearanceProvider>)
   const hero = container.querySelector<HTMLElement>('.visual-hero')!
-  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="切换到星河爆炸"]')!.click())
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="再次激活当前主题"]')!.click())
   expect(hero.dataset.sceneProgress).toBe('0.000')
   expect(frames.size).toBe(0)
   await act(async () => resolveTextures([]))

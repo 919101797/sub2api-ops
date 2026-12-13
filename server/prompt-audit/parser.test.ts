@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 
 import { extractLatestPrompt, extractPromptMedia, extractPromptSessionIdentity, MAX_PROMPT_CHARACTERS, parsePrompt, parseWebSocketPrompt, redactPrompt } from './parser.js'
@@ -134,6 +135,20 @@ describe('parseWebSocketPrompt', () => {
 })
 
 describe('prompt privacy and limits', () => {
+  it('场景-006-24：只替换审计副本中的空字符，保留原始输入及字面转义', () => {
+    const body = { model: 'test\0model', input: '甲\0乙\0丙\\u0000' }
+    const text = '甲␀乙␀丙\\u0000'
+    for (const record of [parsePrompt(body), parseWebSocketPrompt({ type: 'response.create', response: body })]) {
+      expect(record).toMatchObject({
+        model: 'test␀model',
+        promptText: text,
+        promptHash: createHash('sha256').update(text).digest('hex'),
+        charCount: body.input.length,
+      })
+    }
+    expect(body).toEqual({ model: 'test\0model', input: '甲\0乙\0丙\\u0000' })
+  })
+
   it('脱敏常见密钥、Token 和密码', () => {
     const value = 'Authorization: Bearer abcdefghijklmnop api_key=sk-abcdefghijklmnop password=hunter2'
     const result = redactPrompt(value)

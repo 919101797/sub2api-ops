@@ -1,0 +1,43 @@
+div.ops-select__control {
+  isolation: isolate; min-height: 43px; border-radius: 22px;
+  color: var(--ink); cursor: pointer;
+}
+.ops-select__control--is-disabled { opacity: .55; }
+.ops-select__value-container { padding: 4px 0 4px 13px; gap: 4px; }
+.ops-select__single-value, .ops-select__placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ops-select__placeholder { color: var(--muted); }
+.ops-select__input-container input { height: auto; outline: none; box-shadow: none; }
+.ops-select__dropdown-indicator, .ops-select__clear-indicator { padding: 8px 11px; color: var(--muted); }
+.ops-select__clear-indicator { padding-inline: 6px 2px; }
+.ops-select__indicator:hover { color: var(--action-ink); }
+.ops-select__indicator svg { width: 16px; height: 16px; transition: transform 220ms var(--ease-spring); }
+.ops-select__control--menu-is-open .ops-select__dropdown-indicator svg { transform: rotate(180deg); }
+.ops-select__multi-value { background: color-mix(in srgb, var(--action-ink) 10%, transparent); border-radius: 9px; }
+.ops-select__multi-value__label { padding: 3px 5px 3px 8px; color: var(--action-ink); font-size: 13px; }
+.ops-select__multi-value__remove { padding: 0 4px; border-radius: inherit; cursor: pointer; }
+.ops-select__multi-value__remove:hover { background: var(--inset); color: var(--danger); }
+
+/* 菜单挂在 body 下，避免在弹窗和滚动面板内被裁切。 */
+body .ops-select__menu-portal { z-index: 150; }
+.ops-select__menu {
+  --lg-tint: color-mix(in srgb, var(--surface-drawer) 96%, transparent);
+  isolation: isolate; margin-block: 6px; border-radius: 21px; color: var(--ink);
+  box-shadow: var(--shadow-overlay);
+}
+.ops-select__menu-list { padding: 6px; border-radius: inherit; overscroll-behavior: contain; }
+.ops-select__menu .ops-select__option {
+  position: relative; display: flex; align-items: center; min-height: 39px;
+  padding: 8px 32px 8px 12px; border-radius: 14px; cursor: pointer;
+  font-size: 14px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.ops-select__option--is-focused { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.ops-select__option--is-selected::after {
+  content: ""; position: absolute; right: 16px; width: 6px; height: 11px;
+  border: solid var(--action-ink); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg);
+}
+.ops-select__menu .ops-select__option--is-disabled { color: var(--muted); cursor: not-allowed; }
+.ops-select__menu-notice { padding: 12px; color: var(--muted); font-size: 13px; }
+@media (pointer: coarse) {
+  .ops-select__menu .ops-select__option { min-height: 44px; }
+  .ops-select__input-container input { font-size: 16px; }
+}

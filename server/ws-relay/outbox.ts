@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { chmod, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createReadStream } from 'node:fs'
 
 import { PROMPT_WS_CAPTURE_CONTENT_TYPE } from '../prompt-audit/routes.js'
 
@@ -40,6 +39,8 @@ interface StoredEnvelope extends Omit<WsAuditEnvelope, 'payload'> { payloadBytes
 
 export class WsAuditOutbox {
   private bytes = 0
+  private readonly times = new Map<string, number>()
+  private quarantined = 0
   private operation = Promise.resolve()
 
   constructor(
@@ -52,9 +53,13 @@ export class WsAuditOutbox {
     await chmod(this.directory, 0o700)
     const all = await readdir(this.directory)
     if (all.some(name => /^[a-f0-9]{64}\.json$/.test(name))) throw new Error('发件箱包含旧格式消息，请先用旧版本完成投递')
-    const names = all.filter((name) => /^[a-f0-9]{64}\.capture$/.test(name))
-    const sizes = await Promise.all(names.map((name) => stat(join(this.directory, name)).then((value) => value.size)))
-    this.bytes = sizes.reduce((total, size) => total + size, 0)
+    for (const name of all) {
+      if (!/^[a-f0-9]{64}\.(capture|invalid)$/.test(name)) continue
+      const file = await stat(join(this.directory, name))
+      this.bytes += file.size
+      if (name.endsWith('.invalid')) this.quarantined++
+      else this.times.set(name, file.mtimeMs)
+    }
   }
 
   async persist(envelope: WsAuditEnvelope): Promise<void> {
@@ -76,6 +81,7 @@ export class WsAuditOutbox {
         const directory = await open(this.directory, 'r')
         await directory.sync().finally(() => directory.close())
         this.bytes += contentBytes
+        this.times.set(envelopeFileName(envelope.id), Date.parse(envelope.capturedAt))
       } catch (error) {
         await rm(temporary, { force: true }).catch(() => undefined)
         throw error
@@ -84,8 +90,30 @@ export class WsAuditOutbox {
   }
 
   async entries(): Promise<StoredEnvelope[]> {
-    const names = (await readdir(this.directory)).filter((name) => /^[a-f0-9]{64}\.capture$/.test(name))
-    const entries = await Promise.all(names.map(async (name): Promise<StoredEnvelope> => {
+    const entries: StoredEnvelope[] = []
+    for (const name of [...this.times.keys()]) {
+      try {
+        const entry = await this.readEntry(name)
+        this.times.set(name, Date.parse(entry.capturedAt))
+        entries.push(entry)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code) throw error
+        await this.quarantine(name)
+      }
+    }
+    return entries.sort((left, right) => left.capturedAt.localeCompare(right.capturedAt) || left.sequence - right.sequence)
+  }
+
+  async quarantine(name: string) {
+    if (!/^[a-f0-9]{64}\.capture$/.test(name)) throw new Error('无效文件名')
+    await this.serialized(async () => {
+      await rename(join(this.directory, name), join(this.directory, name.replace('.capture', '.invalid')))
+      this.times.delete(name)
+      this.quarantined++
+    })
+  }
+
+  private async readEntry(name: string): Promise<StoredEnvelope> {
       const path = join(this.directory, name)
       const file = await open(path, 'r')
       try {
@@ -97,11 +125,10 @@ export class WsAuditOutbox {
         if ((await file.read(header, 0, length, 4)).bytesRead !== length) throw new Error('Incomplete WS capture header')
         const metadata = JSON.parse(header.toString()) as Omit<StoredEnvelope, 'path' | 'offset'>
         validateEnvelope({ ...metadata, payload: '' })
+        if (name !== envelopeFileName(metadata.id)) throw new Error('WS message ID mismatch')
         if (!Number.isSafeInteger(metadata.payloadBytes) || metadata.payloadBytes < 0 || (await file.stat()).size !== 4 + length + metadata.payloadBytes) throw new Error('Invalid WS capture length')
         return { ...metadata, path, offset: 4 + length }
       } finally { await file.close() }
-    }))
-    return entries.sort((left, right) => left.capturedAt.localeCompare(right.capturedAt) || left.sequence - right.sequence)
   }
 
   async remove(id: string): Promise<void> {
@@ -109,16 +136,23 @@ export class WsAuditOutbox {
       const path = join(this.directory, envelopeFileName(id))
       const size = await stat(path).then((value) => value.size).catch(() => 0)
       await rm(path, { force: true })
+      this.times.delete(envelopeFileName(id))
       this.bytes = Math.max(0, this.bytes - size)
     })
   }
 
   async pendingCount(): Promise<number> {
-    return (await readdir(this.directory)).filter((name) => /^[a-f0-9]{64}\.capture$/.test(name)).length
+    return this.times.size
   }
 
-  async usage(): Promise<{ messages: number; bytes: number; maximumBytes: number }> {
-    return { messages: await this.pendingCount(), bytes: this.bytes, maximumBytes: this.maximumBytes }
+  async usage() {
+    const now = Date.now()
+    let oldest = now
+    for (const time of this.times.values()) oldest = Math.min(oldest, time)
+    const oldestAgeSeconds = Math.floor((now - oldest) / 1000)
+    return { messages: this.times.size, bytes: this.bytes, maximumBytes: this.maximumBytes,
+      oldestAgeSeconds, quarantined: this.quarantined,
+      warning: this.quarantined > 0 || oldestAgeSeconds >= 300 || this.bytes >= this.maximumBytes * 0.8 }
   }
 
   private serialized<T>(operation: () => Promise<T>): Promise<T> {
@@ -133,6 +167,7 @@ export class WsAuditDelivery {
   private draining: Promise<void> | undefined
   private stopped = false
   private wakeRequested = false
+  readonly stats = {stored: 0, skipped: 0, failed: 0, retrying: false}
   private retryDelayMs: number
 
   constructor(
@@ -156,7 +191,7 @@ export class WsAuditDelivery {
       this.wakeRequested = true
       return
     }
-    if (this.timer) clearTimeout(this.timer)
+    if (this.timer) return
     this.timer = setTimeout(() => {
       this.timer = undefined
       this.draining = this.drain().finally(() => {
@@ -172,6 +207,7 @@ export class WsAuditDelivery {
 
   private scheduleRetry(): void {
     if (this.stopped || this.timer) return
+    this.stats.retrying = true
     const delay = this.retryDelayMs
     this.retryDelayMs = Math.min(this.maximumRetryDelayMs, this.retryDelayMs * 2)
     this.timer = setTimeout(() => {
@@ -183,23 +219,40 @@ export class WsAuditDelivery {
 
   private async drain(): Promise<void> {
     try {
-      for (const envelope of await this.outbox.entries()) {
+      const entries = await this.outbox.entries()
+      const usage = await this.outbox.usage()
+      if (usage.warning) this.logger.warn(usage, 'WS 审计发件箱需要检查')
+      for (const envelope of entries) {
         if (this.stopped) return
-        if (!await this.deliver(envelope)) {
+        const status = await this.deliver(envelope)
+        if (status === 400 || status === 422 || status === 413) {
+          this.stats.failed++
+          await this.outbox.quarantine(envelopeFileName(envelope.id))
+          this.logger.error({requestId: envelope.id, status}, 'WS 审计消息已隔离')
+          continue
+        }
+        if (status !== 201 && status !== 204) {
+          this.stats.failed++
           this.scheduleRetry()
           return
         }
+        if (status === 201) this.stats.stored++
+        else this.stats.skipped++
         await this.outbox.remove(envelope.id)
         this.retryDelayMs = this.minimumRetryDelayMs
       }
-    } catch (error) {
-      this.logger.error({ err: error }, 'WS 审计 outbox 处理失败')
+      this.stats.retrying = false
+    } catch {
+      this.stats.failed++
+      this.logger.error({}, 'WS 审计 outbox 处理失败')
       this.scheduleRetry()
     }
   }
 
-  private async deliver(envelope: StoredEnvelope): Promise<boolean> {
-    const stream = createReadStream(envelope.path, { start: envelope.offset })
+  private async deliver(envelope: StoredEnvelope): Promise<number> {
+    // 采集端可能在读取正文前回复。必须先打开文件，才能在确认后安全地隔离或删除。
+    const file = await open(envelope.path, 'r')
+    const stream = file.createReadStream({ start: envelope.offset, autoClose: false })
     try {
       const response = await fetch(this.captureUrl, {
         method: 'POST',
@@ -211,20 +264,23 @@ export class WsAuditDelivery {
           'x-ws-connection-id': envelope.connectionId,
           'x-ws-message-sequence': String(envelope.sequence),
           'x-captured-at': envelope.capturedAt,
-          'x-original-uri': envelope.endpoint,
         },
         body: stream as unknown as NonNullable<Parameters<typeof fetch>[1]>['body'],
         duplex: 'half',
         signal: AbortSignal.timeout(5_000),
       } as RequestInit & { duplex: 'half' })
       await response.body?.cancel()
-      if (response.ok) return true
-      this.logger.warn({ requestId: envelope.id, statusCode: response.status }, 'WS 审计采集端点暂不可用')
-      return false
-    } catch (error) {
-      this.logger.warn({ err: error, requestId: envelope.id }, 'WS 审计消息将在本地重试')
-      return false
-    } finally { stream.destroy() }
+      if (![201,204,400,413,422].includes(response.status)) {
+        this.logger.warn({ requestId: envelope.id, statusCode: response.status }, 'WS 审计采集端点暂不可用')
+      }
+      return response.status
+    } catch {
+      this.logger.warn({ requestId: envelope.id }, 'WS 审计消息将在本地重试')
+      return 0
+    } finally {
+      stream.destroy()
+      await file.close()
+    }
   }
 
   async close(): Promise<void> {

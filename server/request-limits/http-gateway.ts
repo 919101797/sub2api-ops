@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdtemp, mkdir, rm, readdir, statfs } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { mkdtemp, mkdir, rm, readdir } from 'node:fs/promises'
 import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import https from 'node:https'
 import { join } from 'node:path'
@@ -11,6 +11,7 @@ import type { RequestGuard } from './guard.js'
 import { MIB, RequestLimitError } from './policy.js'
 import { startResponseHeaderKeepalive } from './response-keepalive.js'
 import { isResponsesPath } from './paths.js'
+import { DiskBudget } from './disk-budget.js'
 import { normalizeCodexContext } from './codex-context.js'
 
 const hopHeaders = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade'])
@@ -33,6 +34,7 @@ export async function prepareHttpSpool(root: string) {
   }
 }
 export function createHttpGateway(guard: RequestGuard, upstreamOrigin: string, spoolRoot: string, logger?: { info(values: Record<string, unknown>, message: string): void }) {
+  const budget = DiskBudget.forDirectory(spoolRoot)
   const origin = new URL(upstreamOrigin)
   const transport = origin.protocol === 'https:' ? https : http
   return async (request: IncomingMessage, response: ServerResponse) => {
@@ -51,13 +53,11 @@ export function createHttpGateway(guard: RequestGuard, upstreamOrigin: string, s
       if (response.destroyed || request.destroyed) return
       const encoding = String(request.headers['content-encoding'] ?? 'identity').toLowerCase()
       const decoders = { gzip: createGunzip, br: createBrotliDecompress, zstd: createZstdDecompress }
-      if (encoding !== 'identity' && !(encoding in decoders)) throw new RequestLimitError('不支持的请求压缩格式', 415)
+      if (encoding !== 'identity' && !Object.hasOwn(decoders, encoding)) throw new RequestLimitError('不支持的请求压缩格式', 415)
       const oversized = () => new RequestLimitError(`请求超过该用户 ${identity.maxBytes / MIB} MiB 上限`, 413, 'request_too_large')
       const declared = Number(request.headers['content-length'])
       if (encoding === 'identity' && Number.isFinite(declared) && declared > identity.maxBytes) throw oversized()
       await mkdir(spoolRoot, { recursive: true, mode: 0o700 })
-      const disk = await statfs(spoolRoot)
-      if (disk.bavail * disk.bsize < identity.maxBytes + 128 * MIB) throw new RequestLimitError('临时磁盘空间不足，请稍后重试', 507, 'request_storage_full')
       directory = await mkdtemp(join(spoolRoot, 'request-'))
       const path = join(directory, 'body')
       // 不让 pipeline 的超限错误销毁客户端 socket，保留可读的 413 响应。
@@ -71,7 +71,7 @@ export function createHttpGateway(guard: RequestGuard, upstreamOrigin: string, s
         callback(bytes > identity.maxBytes ? oversized() : null, chunk)
       } })
       request.pipe(source)
-      try { await pipeline([source, ...(decoder ? [decoder] : []), counter, createWriteStream(path, { mode: 0o600, flags: 'wx' })]) }
+      try { await pipeline([source, ...(decoder ? [decoder] : []), counter, budget.writer(path)]) }
       catch (error) {
         request.unpipe(source); request.resume()
         if (error instanceof RequestLimitError) throw error
@@ -93,7 +93,7 @@ export function createHttpGateway(guard: RequestGuard, upstreamOrigin: string, s
         response.once('close', onClose)
         try {
           const normalizedPath = join(directory, 'normalized-body')
-          const normalizedBytes = await normalizeCodexContext(path, normalizedPath, abort.signal)
+          const normalizedBytes = await normalizeCodexContext(path, normalizedPath, abort.signal, budget)
           if (normalizedBytes !== undefined) {
             forwardPath = normalizedPath
             forwardBytes = normalizedBytes
@@ -142,7 +142,9 @@ export function createHttpGateway(guard: RequestGuard, upstreamOrigin: string, s
       })
     } catch (error) {
       if (keepalive?.sent && headerAt === undefined) keepalive.fail(502)
-      else gatewayError(response, error)
+      else if (/^(?:ENOSPC|EIO|EROFS|EACCES)$/.test((error as NodeJS.ErrnoException).code ?? '')) {
+        gatewayError(response, new RequestLimitError('请求临时存储不可用', 503))
+      } else gatewayError(response, error)
       request.resume()
     }
     finally {

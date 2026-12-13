@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { createCosmicTravel } from './cosmicTravel'
 
-it.each([8500, 11200])('场景-008-35/39：%d 毫秒旅程反向先保留动量再减速，最终停稳', (duration) => {
+it.each([7900, 8500, 11200])('场景-008-35/39：%d 毫秒旅程反向先保留动量再减速，最终停稳', (duration) => {
   const travel = createCosmicTravel(0, duration)
   expect(travel.step(0, 40)).toBe(0)
   const first = travel.step(1, 40)

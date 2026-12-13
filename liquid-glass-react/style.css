@@ -1,0 +1,1214 @@
+/* Component styles are intentionally scoped. Nothing is installed on :root or body. */
+:where([data-lg-theme='dark']) {
+  color-scheme: dark;
+}
+:where([data-lg-theme='light']) {
+  color-scheme: light;
+}
+:where(
+  .lg-surface,
+  .lg-tab-bar,
+  .lg-button,
+  .lg-input,
+  .lg-toolbar,
+  .lg-knob,
+  .lg-panel,
+  .lg-select__control,
+  .lg-select__menu
+) {
+  box-sizing: border-box;
+  position: relative;
+  isolation: isolate;
+  border-radius: 999px;
+}
+.lg-glass {
+  --lg-skin: var(--lg-tint, #fff2);
+  --lg-shadow: #0d142238;
+  --lg-facet: #fff8;
+  --lg-spot-x: var(--light-x, 21%);
+  --lg-spot-y: var(--light-y, 2%);
+  --lg-echo-x: calc(50% + var(--reflection-x, 29%));
+  --lg-echo-y: calc(50% + var(--reflection-y, 48%));
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse 65% 42% at var(--lg-spot-x) -10%, #ffffff21, transparent),
+    linear-gradient(115deg, #ffffff0a, transparent 45% 67%, #efffff0a), var(--lg-skin);
+  box-shadow:
+    0 10px 21px -10px var(--lg-shadow),
+    0 2px 5px -2px var(--lg-shadow),
+    inset 0 -1px 1.4px #00122326,
+    inset 0 1px 2px #fff4,
+    inset 2px 0 5px -2px #15223945,
+    inset -2px 0 4px -1px #ffffff40;
+  -webkit-backdrop-filter: saturate(1.16);
+  backdrop-filter: var(--lg-field, saturate(1)) saturate(1.16);
+}
+.lg-glass[data-lg-theme='dark'] {
+  --lg-skin: var(--lg-tint, #2020243d);
+  --lg-shadow: #0008;
+  --lg-facet: #ffffff52;
+}
+.lg-glass::before,
+.lg-glass::after,
+.lg-knob .lg-plane::before,
+.lg-tab-bar::before,
+.lg-tab-lens::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.lg-glass::before,
+.lg-knob .lg-plane::before,
+.lg-tab-bar::before,
+.lg-tab-lens::after {
+  padding: 1px;
+  background:
+    radial-gradient(
+      ellipse 94px 31px at var(--lg-spot-x, var(--light-x, 23%)) var(--lg-spot-y, var(--light-y, 0%)),
+      #fff,
+      #ffffff38 65%,
+      transparent
+    ),
+    radial-gradient(ellipse 110px 39px at var(--lg-echo-x, 77%) var(--lg-echo-y, 98%), #fffd, transparent),
+    linear-gradient(131deg, #fff8, #21232d25 32%, #ffffff52 67%, #ffffff1a 84%, #fffa);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+.lg-glass::after {
+  background:
+    radial-gradient(ellipse 56px 29px at var(--lg-spot-x) var(--lg-spot-y), #fff9, transparent),
+    radial-gradient(ellipse 63px 33px at var(--lg-echo-x) var(--lg-echo-y), var(--lg-facet), transparent),
+    linear-gradient(112deg, #fff4, transparent 19% 83%, #deeeff29);
+  mask:
+    linear-gradient(#000, transparent 6px calc(100% - 6px), #000),
+    linear-gradient(90deg, #000a, transparent 6px calc(100% - 6px), #000a);
+  opacity: var(--lg-reflection, 0.6);
+}
+.lg-edge {
+  height: min(138px, 100%);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  mask-image: linear-gradient(#000, #0007 34%, transparent 95%);
+  --lg-tint: transparent;
+  box-shadow: none;
+}
+.lg-tab-bar {
+  --lg-pad: 4px;
+  --lg-tab-height: 36px;
+  --lg-tab-width: 95px;
+  display: inline-grid;
+  vertical-align: middle;
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  width: calc(var(--lg-tab-width) * var(--lg-tabs) + 2 * var(--lg-pad));
+  max-width: 100%;
+}
+.lg-tab-bar[data-icons] {
+  --lg-tab-height: 54px;
+  --lg-tab-width: 78px;
+}
+.lg-plane {
+  display: grid;
+  grid-template-columns: repeat(var(--lg-tabs, 1), minmax(0, 1fr));
+  position: relative;
+  border-radius: inherit;
+  padding: var(--lg-pad);
+  isolation: isolate;
+  box-sizing: border-box;
+}
+.lg-tab-bar,
+.lg-tab-bar .lg-tab,
+.lg-knob {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.lg-tab-bar .lg-tab {
+  cursor: pointer;
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  text-decoration: none;
+  text-shadow: inherit;
+  color: inherit;
+  border-radius: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  height: var(--lg-tab-height);
+  transition: color 0.12s;
+  -webkit-tap-highlight-color: transparent;
+}
+.lg-tab-face,
+.lg-tab-face > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.lg-tab-face {
+  font-size: 14px;
+  font-weight: 560;
+  transition: transform 0.16s cubic-bezier(0.18, 0.9, 0.3, 1.18);
+}
+.lg-tab-bar[data-icons] .lg-tab-face {
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+.lg-tab-icon,
+.lg-tab-icon svg {
+  width: 26px;
+  height: 26px;
+  display: block;
+}
+.lg-tab-bar .lg-tab:is([data-selected], [data-preview]) {
+  color: var(--lg-accent, light-dark(#025ac6, #7cdeff));
+}
+.lg-tab-bar:has([data-preview]) .lg-tab[data-selected]:not([data-preview]) {
+  color: inherit;
+}
+.lg-tab[data-preview] .lg-tab-face {
+  transform: scale(1.045);
+}
+.lg-tab-bar .lg-tab:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.lg-tab-lens {
+  position: absolute;
+  pointer-events: none;
+  left: 0;
+  top: 50%;
+  border-radius: 999px;
+  width: calc((100% - 2 * var(--lg-pad)) / var(--lg-tabs));
+  /* 短轨道也保留菜单栏的 54:62 镜片占比，按下时上下两沿同时浮出。 */
+  height: max(var(--lg-tab-height), calc(100% * 54 / 62));
+  transform: translate3d(calc(var(--lg-index) * 100% + var(--lg-pad)), -50%, 0);
+  background: color-mix(
+    in srgb,
+    var(--lg-selection, light-dark(#151c2e19, #ffffff22)) calc(100% - 88% * var(--lg-lift, 0)),
+    transparent
+  );
+  transition: opacity 0.14s;
+  box-shadow: 0 4px 9px -3px rgb(1 5 19 / calc(0.29 * var(--lg-lift, 0)));
+}
+.lg-tab-lens::after {
+  opacity: calc(var(--lg-lift, 0) * 0.7);
+}
+[data-refracting] > .lg-tab-lens {
+  -webkit-backdrop-filter: saturate(1.2);
+  backdrop-filter: var(--lg-bend, saturate(1)) saturate(1.2);
+  will-change: transform;
+}
+[data-empty]:not([data-lifted]) > .lg-tab-lens {
+  opacity: 0;
+}
+/* 显式提供背景的镜片只透射一次，省去下方昂贵的三通道重采样。 */
+[data-refracting] > .lg-tab-lens[data-lg-backdrop] {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.lg-shader {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.lg-shader[hidden] {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce),
+  (prefers-contrast: more),
+  (prefers-reduced-transparency: reduce),
+  (forced-colors: active) {
+  .lg-tab-bar .lg-tab-face {
+    transition: none;
+    transform: none;
+  }
+  .lg-tab-lens {
+    transition: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .lg-glass {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .lg-glass::after,
+  .lg-glass::before,
+  .lg-plane::before,
+  .lg-tab-bar::before,
+  .lg-edge {
+    display: none;
+  }
+  .lg-tab[data-selected] {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+  }
+}
+.lg-tab-bar-glass::before {
+  display: none;
+}
+.lg-edge::after {
+  opacity: calc(var(--lg-reflection, 0.6) * 0.5);
+}
+/* 轮廓与折射图文分层，弧面跨过标签时只有一条连续的轨道。 */
+.lg-tab-bar::before {
+  z-index: 1;
+}
+.lg-tab-bar[data-refracting]::before {
+  mask: none;
+  clip-path: var(--lg-contour);
+}
+.lg-tab-bar[data-refracting] > .lg-tab-bar-glass::after {
+  opacity: 0.16;
+}
+.lg-tab-bar[data-refracting] > .lg-tab-bar-glass {
+  box-shadow:
+    0 7px 18px -8px var(--lg-shadow),
+    inset 1px 0 5px -2px #fff3;
+}
+.lg-tab-bar::before,
+.lg-plane::before {
+  --lg-echo-x: calc(50% + var(--reflection-x, 29%));
+  --lg-echo-y: calc(50% + var(--reflection-y, 48%));
+}
+:where(.lg-button, .lg-input, .lg-toolbar) {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0 16px;
+}
+:where(.lg-button) {
+  cursor: pointer;
+  justify-content: center;
+  transition: scale 0.2s cubic-bezier(0.2, 0.94, 0.4, 1.2);
+}
+:where(.lg-button[data-destructive]) {
+  color: light-dark(#b71720, #ff9794);
+  --lg-tint: #d3283821;
+}
+:where(.lg-button:disabled, .lg-knob[aria-disabled='true'], .lg-input[aria-disabled='true']) {
+  opacity: 0.54;
+  cursor: not-allowed;
+}
+:where(.lg-input input) {
+  font: inherit;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+}
+:where(.lg-button:focus-visible, .lg-switch:has(:focus-visible)) {
+  outline: 2px solid var(--lg-accent, Highlight);
+  outline-offset: 2px;
+}
+:is(.lg-input, .lg-select-field, .lg-date-field) {
+  --lg-focus: var(--lg-accent, light-dark(#145bba, #90d6ff));
+  caret-color: var(--lg-focus);
+}
+/* 聚焦只照亮原来的内缘，玻璃层、光标和编辑区的位置始终不变。 */
+:is(.lg-input, .lg-select-field, .lg-date-field)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--lg-focus) 63%, transparent),
+    inset 0 -2px 3px -1px color-mix(in srgb, var(--lg-focus) 45%, transparent),
+    inset 0 0 12px color-mix(in srgb, var(--lg-focus) 9%, transparent);
+}
+:is(.lg-input, .lg-select-field, .lg-date-field):focus-within::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.lg-input, .lg-select-field, .lg-date-field)::after {
+    transition: opacity 140ms ease-out;
+  }
+}
+:is(.lg-input, .lg-select-field) :is(input, textarea)::selection {
+  color: inherit;
+  background: color-mix(in srgb, var(--lg-focus) 27%, transparent);
+}
+:where(.lg-toolbar) {
+  padding: 5px;
+  gap: 0;
+}
+:where(.lg-toolbar button) {
+  border: none;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 9px 14px;
+}
+:where(.lg-toolbar button:enabled:hover, .lg-button:enabled:hover) {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.lg-knob {
+  --lg-pad: 3px;
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+  --lg-track: #77778340;
+  --lg-tint: var(--lg-track);
+}
+.lg-switch {
+  width: 56px;
+  height: 32px;
+  --lg-size: 26px;
+}
+.lg-switch[data-on] {
+  --lg-tint: color-mix(in srgb, var(--lg-switch-color, #23b962) 84%, transparent);
+}
+.lg-knob .lg-plane {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  cursor: pointer;
+  touch-action: pan-y pinch-zoom;
+}
+.lg-knob .lg-plane:disabled {
+  cursor: not-allowed;
+}
+.lg-switch .lg-tab-lens {
+  width: var(--lg-size);
+  height: var(--lg-size);
+  --lg-selection: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 1px 4px #1113,
+    inset 0 1px 2px #fff4;
+}
+.lg-slider {
+  --lg-size: 46px;
+  --lg-pad: 0px;
+  --lg-track: light-dark(#27272c26, #ffffff2e);
+  width: 100%;
+  height: 44px;
+}
+.lg-slider .lg-tab-lens {
+  width: var(--lg-size);
+  height: 34px;
+  background:
+    radial-gradient(ellipse 62% 65% at 50% -12%, #ffffffc9, transparent 80%),
+    linear-gradient(#ffffff0a 30%, #0000000a 65%, #ffffff20);
+  box-shadow:
+    0 0.4px 0.8px 1.5px #10101482,
+    0 2px 4px -1px #0002,
+    0 calc(12px + 4px * var(--lg-lift, 0)) 14px -5px #0007,
+    inset 0 1.5px 1.2px #fffe,
+    inset 0 -1.5px 1.4px #ffffffbc,
+    inset 0 -5px 8px -4px #0003,
+    inset 0 0 4px #ffffff61;
+}
+.lg-slider:has(input:focus-visible) .lg-tab-lens {
+  outline: 2px solid var(--lg-accent, Highlight);
+  outline-offset: 2px;
+}
+.lg-slider .lg-plane::before,
+.lg-slider .lg-tab-bar-glass::after {
+  display: none;
+}
+.lg-slider .lg-tab-bar-glass {
+  inset: 0 calc(var(--lg-size) / 2);
+  height: 8px;
+  margin-block: auto;
+  background: var(--lg-track);
+  box-shadow: none;
+  overflow: hidden;
+}
+.lg-slider .lg-tab-bar-glass::before {
+  display: block;
+  padding: 0;
+  background: var(--lg-slider-fill, light-dark(#46464b, #fff));
+  transform: translate3d(calc(var(--lg-progress, 0%) - 100%), 0, 0);
+  mask: linear-gradient(to left, #0005, #0009 15px, #0008 22px, #000 24px);
+}
+.lg-slider input {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  min-width: 0;
+  border: none;
+  cursor: pointer;
+  touch-action: pan-y pinch-zoom;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  padding: 0;
+  margin: 0;
+}
+.lg-slider input:disabled {
+  cursor: not-allowed;
+}
+.lg-slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--lg-size);
+  height: 100%;
+}
+.lg-slider input::-moz-range-thumb {
+  width: var(--lg-size);
+  height: 100%;
+  border: 0;
+}
+.lg-select__control {
+  isolation: isolate;
+  min-height: 42px;
+  border-radius: 23px;
+  padding: 0 14px;
+}
+.lg-select__value-container--is-multi {
+  gap: 5px;
+  padding-block: 5px;
+}
+.lg-select__multi-value {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 14px;
+  align-items: center;
+  padding-inline-start: 10px;
+  font-size: 0.94em;
+}
+.lg-select__multi-value__remove {
+  padding: 6px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.lg-select__multi-value__remove:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.lg-select__indicator {
+  padding: 6px;
+  cursor: pointer;
+}
+.lg-select__placeholder {
+  opacity: 0.71;
+}
+.lg-select__menu {
+  isolation: isolate;
+  border-radius: 20px;
+  --lg-tint: light-dark(#fffffff2, #242427f2);
+  margin-block: 5px;
+}
+.lg-select__menu-list {
+  padding: 5px;
+  border-radius: inherit;
+}
+.lg-select__option {
+  padding: 9px 12px;
+  border-radius: 15px;
+}
+.lg-select__option--is-focused {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.lg-select__option--is-selected {
+  color: var(--lg-accent, light-dark(#005bbe, #8ecfff));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lg-button:active:enabled {
+    scale: 0.975;
+  }
+}
+@media (forced-colors: active), (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :is(.lg-input, .lg-select-field, .lg-date-field):focus-within::after {
+    box-shadow: none;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .lg-knob > .lg-tab-lens {
+    background: CanvasText;
+    box-shadow: none;
+  }
+  .lg-slider .lg-tab-bar-glass {
+    background: Canvas;
+  }
+  .lg-slider .lg-tab-bar-glass::before {
+    background: Highlight;
+    mask: none;
+  }
+  .lg-switch[data-on] > .lg-tab-lens {
+    background: Highlight;
+  }
+}
+:where(.lg-modal) {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #060a155c;
+}
+:where(.lg-panel) {
+  border-radius: 28px;
+  padding: 20px;
+  background: light-dark(#fffffff5, #202025f5);
+  box-shadow: 0 18px 65px #09091345;
+}
+:where(.lg-modal > .lg-panel) {
+  width: min(100%, 480px);
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+}
+:where(.lg-heading) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+:where(.lg-popover) {
+  z-index: 9;
+  position: absolute;
+}
+
+/* 表单与反馈 */
+:where(.lg-check-mark, .lg-alert, .lg-popup, .lg-date-field) {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+}
+:where(.lg-alert, .lg-popup, .lg-modal > .lg-panel) {
+  color: light-dark(#202128, #f8f8fa);
+}
+:where(.lg-input, .lg-progress, .lg-date-field, .lg-data, .lg-date) {
+  min-width: 0;
+  max-width: 100%;
+}
+.lg-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.lg-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  position: relative;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.lg-choice input {
+  position: absolute;
+  opacity: 0;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+.lg-check-mark {
+  width: 21px;
+  height: 21px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 7px;
+  flex: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 32%, transparent);
+  --lg-tint: #79798216;
+}
+.lg-check-mark .lg-glass {
+  box-shadow: inset 0 1px 2px #fff3;
+}
+.lg-choice input[type='radio'] + span {
+  border-radius: 50%;
+}
+.lg-choice input:is(:checked, :indeterminate) + span {
+  --lg-tint: var(--lg-check-color, #096acd);
+  box-shadow: none;
+}
+.lg-choice input:checked + span:after,
+.lg-choice input:indeterminate + span:after {
+  content: '';
+  display: block;
+}
+.lg-choice input[type='checkbox']:checked + span:after {
+  width: 5px;
+  height: 10px;
+  transform: rotate(43deg) translate(-1px, -1px);
+  border: solid white;
+  border-width: 0 2px 2px 0;
+}
+.lg-choice input[type='checkbox']:indeterminate + span:after {
+  width: 10px;
+  height: 2px;
+  background: white;
+  border-radius: 2px;
+  border: 0;
+  transform: none;
+}
+.lg-choice input[type='radio']:checked + span:after {
+  width: 9px;
+  height: 9px;
+  background: white;
+  border-radius: 50%;
+}
+.lg-choice:has(:disabled),
+.lg-date[data-disabled],
+.lg-menu-item[data-disabled],
+.lg-branch[data-disabled] {
+  opacity: 0.52;
+  cursor: default;
+}
+.lg-radios {
+  display: flex;
+  gap: 6px 20px;
+  flex-wrap: wrap;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.lg-radios legend,
+.lg-date > label {
+  font-weight: 600;
+  font-size: 0.94em;
+  padding: 0;
+}
+.lg-textarea {
+  border-radius: 18px;
+  padding: 12px 16px;
+}
+.lg-textarea textarea {
+  font: inherit;
+  background: none;
+  color: inherit;
+  resize: vertical;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: none;
+}
+.lg-search {
+  padding-inline: 16px 7px;
+  gap: 12px;
+}
+.lg-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.lg-magnifier {
+  position: relative;
+  display: block;
+  width: 11px;
+  height: 11px;
+  border: 2px solid;
+  border-radius: 50%;
+  box-sizing: content-box;
+  flex: none;
+  opacity: 0.8;
+}
+.lg-magnifier:after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  bottom: -3px;
+  width: 7px;
+  height: 2px;
+  transform: rotate(45deg);
+  background: currentColor;
+  border-radius: 2px;
+}
+.lg-clear,
+.lg-calendar button,
+.lg-calendar-trigger,
+.lg-twisty,
+.lg-table th button {
+  background: none;
+  color: inherit;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.lg-clear,
+.lg-calendar button,
+.lg-calendar-trigger,
+.lg-twisty {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+}
+.lg-clear {
+  font-size: 20px;
+  opacity: 0.82;
+}
+:is(.lg-clear, .lg-calendar button, .lg-calendar-trigger, .lg-twisty, .lg-table th button):enabled:hover,
+.lg-menu-item[data-focused],
+.lg-branch[data-hovered]:not([data-disabled]) {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+:is(.lg-clear, .lg-table th button, .lg-calendar-trigger, .lg-calendar button, .lg-twisty):focus-visible,
+.lg-choice input:focus-visible + span,
+.lg-branch[data-focus-visible],
+.lg-day[data-focus-visible],
+.lg-table-scroll:focus-visible {
+  outline: 2px solid var(--lg-accent, Highlight);
+  outline-offset: 1px;
+}
+.lg-alert,
+.lg-popup {
+  --lg-tint: light-dark(#fcfcfff0, #222226ec);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.lg-alert {
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+}
+.lg-alert:before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 22px;
+  background: var(--lg-message-color, #3da6ff);
+  border-radius: 4px;
+}
+.lg-alert[data-tone='success'] {
+  --lg-message-color: #20b581;
+}
+.lg-alert[data-tone='warning'] {
+  --lg-message-color: #dc920c;
+}
+.lg-alert[data-tone='error'] {
+  --lg-message-color: #ef5562;
+}
+.lg-alert strong {
+  display: block;
+}
+.lg-alert .lg-clear {
+  margin-inline-start: auto;
+}
+.lg-notices {
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100% - 32px));
+  position: fixed;
+  z-index: 10010;
+  right: 16px;
+  pointer-events: none;
+}
+.lg-notices[data-position='top'] {
+  top: calc(16px + env(safe-area-inset-top));
+}
+.lg-notices[data-position='bottom'] {
+  bottom: calc(16px + env(safe-area-inset-bottom));
+}
+.lg-notices .lg-alert {
+  pointer-events: auto;
+}
+.lg-progress {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  min-height: 7px;
+  --lg-tint: #7979822e;
+}
+.lg-progress progress {
+  width: 100%;
+  height: 7px;
+  accent-color: var(--lg-accent, #368fff);
+  border: 0;
+  background: none;
+}
+.lg-progress progress::-webkit-progress-bar {
+  background: transparent;
+}
+.lg-progress progress::-webkit-progress-value {
+  background: var(--lg-accent, #368fff);
+  border-radius: 20px;
+}
+.lg-progress progress::-moz-progress-bar {
+  background: var(--lg-accent, #368fff);
+  border-radius: 20px;
+}
+.lg-spinner {
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: middle;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-top-color: currentColor;
+}
+@keyframes lg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 抽屉与浮层 */
+.lg-drawer-layer {
+  padding: 0;
+}
+.lg-drawer-layer .lg-drawer {
+  margin: 0;
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: 100dvh;
+  --lg-slide-x: 0;
+  --lg-slide-y: 0;
+}
+:is(.lg-drawer-left, .lg-drawer-right) > .lg-drawer {
+  height: 100dvh;
+  width: min(92vw, 408px);
+  padding-block: calc(20px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-bottom));
+}
+.lg-drawer-left > .lg-drawer {
+  justify-self: start;
+  border-radius: 0 26px 26px 0;
+  --lg-slide-x: -100%;
+}
+.lg-drawer-right > .lg-drawer {
+  justify-self: end;
+  border-radius: 26px 0 0 26px;
+  --lg-slide-x: 100%;
+}
+:is(.lg-drawer-top, .lg-drawer-bottom) > .lg-drawer {
+  width: min(100%, 720px);
+  max-height: 90dvh;
+}
+.lg-drawer-bottom > .lg-drawer {
+  align-self: end;
+  border-radius: 26px 26px 0 0;
+  --lg-slide-y: 100%;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+}
+.lg-drawer-top > .lg-drawer {
+  align-self: start;
+  border-radius: 0 0 26px 26px;
+  --lg-slide-y: -100%;
+  padding-top: calc(20px + env(safe-area-inset-top));
+}
+.lg-popup {
+  z-index: 1001;
+  border-radius: 20px;
+  min-width: var(--trigger-width);
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+}
+.lg-tooltip {
+  padding: 8px 13px;
+  min-width: 0;
+  border-radius: 14px;
+  max-width: min(280px, 90vw);
+}
+.lg-menu {
+  outline: none;
+  min-width: min(172px, 72vw);
+  max-height: inherit;
+  overflow: auto;
+}
+.lg-menu-item {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 14px;
+  cursor: pointer;
+  outline: none;
+  border-radius: 15px;
+}
+.lg-menu-item[data-destructive] {
+  color: light-dark(#b71b2a, #ff918e);
+}
+.lg-chevron {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  box-sizing: content-box;
+  border: solid currentColor;
+  border-width: 0 1.7px 1.7px 0;
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+.lg-menu-trigger .lg-chevron {
+  margin-inline-start: 7px;
+  width: 6px;
+  height: 6px;
+}
+.lg-menu-trigger[aria-expanded='true'] .lg-chevron {
+  transform: rotate(-135deg);
+}
+@keyframes lg-slide {
+  from {
+    transform: translate(var(--lg-slide-x), var(--lg-slide-y));
+  }
+}
+@keyframes lg-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lg-drawer {
+    animation: lg-slide 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .lg-popup,
+  .lg-notices .lg-alert {
+    animation: lg-enter 0.18s ease-out;
+  }
+  .lg-spinner {
+    animation: lg-spin 0.72s linear infinite;
+  }
+}
+
+/* 只在集合的外沿使用材质。行、单元格和日期无独立光学图层。 */
+.lg-data {
+  border-radius: 22px;
+  background: light-dark(#ffffff8f, #2222289e);
+  font-variant-numeric: tabular-nums;
+}
+.lg-table-scroll {
+  overflow: auto;
+  border-radius: inherit;
+}
+.lg-table table {
+  border-collapse: collapse;
+  text-align: start;
+  width: 100%;
+  font-size: 14px;
+}
+.lg-table th,
+.lg-table td {
+  text-align: start;
+  white-space: nowrap;
+  padding: 13px 18px;
+}
+.lg-table th {
+  font-weight: 600;
+  padding-block: 10px;
+  font-size: 13px;
+}
+.lg-table th button {
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 6px;
+  margin-inline: -6px;
+}
+.lg-table th button span {
+  opacity: 0.65;
+}
+.lg-table td,
+.lg-table .lg-pagination {
+  border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+}
+.lg-table tbody tr:hover {
+  background: color-mix(in srgb, currentColor 4%, transparent);
+}
+.lg-table .lg-empty {
+  text-align: center;
+  padding: 32px;
+}
+.lg-pagination {
+  display: flex;
+  gap: 16px;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 12px 16px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.lg-pagination .lg-button {
+  min-height: 34px;
+  min-width: 34px;
+  padding: 0;
+}
+.lg-pagination button:first-child .lg-chevron,
+.lg-calendar button[slot='previous'] .lg-chevron {
+  transform: rotate(135deg);
+}
+.lg-pagination button:last-child .lg-chevron,
+.lg-calendar button[slot='next'] .lg-chevron,
+.lg-branch:not([data-expanded]) .lg-chevron {
+  transform: rotate(-45deg);
+}
+.lg-tree {
+  padding: 7px;
+}
+.lg-tree [role='treegrid'] {
+  outline: none;
+  overflow: auto;
+  max-height: inherit;
+}
+/* TreeItem 的 gridcell 使用 display: contents，行本身承担布局和点击区域。 */
+.lg-branch {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  min-height: 42px;
+  padding: 4px 10px;
+  padding-inline-start: calc(2px + (var(--tree-item-level, 1) - 1) * 20px);
+  border-radius: 15px;
+  cursor: pointer;
+  outline-offset: -2px;
+}
+.lg-branch[data-selected] {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: var(--lg-accent, light-dark(#054f9e, #97e5ff));
+}
+.lg-leaf {
+  width: 32px;
+  flex: none;
+}
+.lg-date {
+  display: inline-grid;
+  gap: 8px;
+}
+.lg-date-field,
+.lg-date-input {
+  display: flex;
+  align-items: center;
+}
+.lg-date-field {
+  padding: 5px 8px 5px 14px;
+  gap: 4px;
+  border-radius: 22px;
+  min-height: 42px;
+}
+.lg-date-input {
+  font-variant-numeric: tabular-nums;
+  margin-inline-end: auto;
+}
+.lg-segment {
+  padding: 1px;
+  border-radius: 5px;
+}
+.lg-segment:focus {
+  outline: none;
+  background: Highlight;
+  color: HighlightText;
+}
+.lg-segment[data-placeholder] {
+  opacity: 0.76;
+}
+.lg-calendar-trigger span {
+  width: 14px;
+  height: 13px;
+  border: 1.6px solid;
+  border-radius: 4px;
+  position: relative;
+}
+.lg-calendar-trigger span:before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 0;
+  right: 0;
+  border-top: 1.6px solid;
+}
+.lg-date-popup {
+  padding: 12px;
+  border-radius: 24px;
+  min-width: 0;
+}
+.lg-calendar,
+.lg-calendar-dialog {
+  outline: none;
+}
+.lg-calendar header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.lg-calendar header h2 {
+  font-size: 15px;
+  margin: 0;
+}
+.lg-calendar table {
+  border-spacing: 1px;
+}
+.lg-calendar th {
+  font-size: 12px;
+  opacity: 0.72;
+}
+.lg-calendar td {
+  padding: 0;
+}
+.lg-day {
+  width: clamp(30px, 11vw, 38px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+.lg-day[data-hovered] {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.lg-day[data-today] {
+  font-weight: 750;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.lg-day[data-selected] {
+  background: #096acd;
+  color: white;
+}
+.lg-day[data-disabled],
+.lg-calendar button:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.lg-day[data-outside-month] {
+  visibility: hidden;
+}
+@media (forced-colors: active) {
+  .lg-check-mark,
+  .lg-day[data-selected],
+  .lg-branch[data-selected] {
+    outline: 1px solid CanvasText;
+  }
+  .lg-choice input:is(:checked, :indeterminate) + span:after {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: CanvasText;
+  }
+}

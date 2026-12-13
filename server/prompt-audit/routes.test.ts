@@ -16,6 +16,21 @@ function headers(secret = 'capture-secret') {
 const tenMiB = () => 10 * 1024 * 1024
 
 describe('prompt capture route', () => {
+  it('场景-006-11：有效输入未入队时 202 明确返回 accepted=false', async () => {
+    const app = Fastify()
+    const service = { enqueue: vi.fn(() => false), store: vi.fn() }
+    registerPromptCaptureRoute(app, { captureSecret: 'capture-secret', maxRequestBodyBytes: tenMiB, service })
+    const response = await app.inject({
+      method: 'POST', url: '/internal/prompts/capture', headers: headers(),
+      payload: JSON.stringify({ model: 'test', input: '测试排队' }),
+    })
+    expect(service.enqueue).toHaveBeenCalledOnce()
+    expect(service.store).not.toHaveBeenCalled()
+    expect(response.statusCode).toBe(202)
+    expect(response.json()).toEqual({ accepted: false })
+    await app.close()
+  })
+
   it('在持久化之前立即返回 202', async () => {
     const enqueue = vi.fn(() => true)
     const app = Fastify()
@@ -140,7 +155,7 @@ describe('prompt capture route', () => {
   })
 
   it('durably stores a WebSocket response.create turn before acknowledging it', async () => {
-    const store = vi.fn(async () => undefined)
+    const store = vi.fn(async () => true)
     const app = Fastify()
     registerPromptCaptureRoute(app, { captureSecret: 'capture-secret', maxRequestBodyBytes: tenMiB, service: { enqueue: vi.fn(() => true), store } })
     const capturedAt = new Date().toISOString()
@@ -169,7 +184,7 @@ describe('prompt capture route', () => {
   })
 
   it('acknowledges non-input WS protocol events without creating records', async () => {
-    const store = vi.fn(async () => undefined)
+    const store = vi.fn(async () => true)
     const app = Fastify()
     registerPromptCaptureRoute(app, { captureSecret: 'capture-secret', maxRequestBodyBytes: tenMiB, service: { enqueue: vi.fn(() => true), store } })
     const response = await app.inject({
@@ -213,7 +228,7 @@ describe('prompt capture route', () => {
   })
 
   it('跳过超过动态配置上限的 WebSocket 审计消息', async () => {
-    const store = vi.fn(async () => undefined)
+    const store = vi.fn(async () => true)
     const app = Fastify()
     registerPromptCaptureRoute(app, {
       captureSecret: 'capture-secret',
@@ -256,4 +271,23 @@ describe('prompt capture route', () => {
     expect(enqueue).not.toHaveBeenCalled()
     await app.close()
   })
+})
+
+it('场景-006-17/20、010-10：剔除查询参数，区分压缩镜像和清理前的投递', async () => {
+  const app = Fastify()
+  const service = {enqueue: vi.fn(()=>true), store: vi.fn(async ()=>false), skip: vi.fn()}
+  registerPromptCaptureRoute(app,{captureSecret:'capture-secret',maxRequestBodyBytes:tenMiB,service})
+  const request = {method:'POST' as const, url:'/internal/prompts/capture', headers:{...headers(),'x-original-uri':'/v1/responses?token='+'sensitive'.repeat(100)}, payload:JSON.stringify({input:'测试'})}
+  await app.inject(request)
+  expect(service.enqueue).toHaveBeenCalledWith(expect.objectContaining({endpoint:'/v1/responses'}))
+  expect((await app.inject({...request,headers:{...request.headers,'x-original-content-encoding':'gzip'}})).statusCode).toBe(204)
+  expect(service.skip).toHaveBeenCalledWith('compressed')
+  expect(service.enqueue).toHaveBeenCalledOnce()
+  const ws = await app.inject({...request,url:request.url+'/ws',headers:{...request.headers,
+    'content-type': PROMPT_WS_CAPTURE_CONTENT_TYPE,'x-request-id':'c.ws.1','x-ws-connection-id':'c',
+    'x-ws-message-sequence':'1','x-captured-at':new Date().toISOString()},
+    payload:JSON.stringify({type:'response.create',input:'测试'})})
+  expect(service.store).toHaveBeenCalledOnce()
+  expect(ws.statusCode).toBe(204)
+  await app.close()
 })

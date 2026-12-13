@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" class="ops-logo" viewBox="0 0 64 64" fill="none" color="#e7bb91">
+<svg xmlns="http://www.w3.org/2000/svg" class="ops-logo" viewBox="0 0 64 64" fill="none" color="#9be8e2">
   <title>Sub2API Ops · 折光</title>
   <style>
-    @media(prefers-color-scheme:light){.ops-logo{color:#654832}}
+    @media(prefers-color-scheme:light){.ops-logo{color:#137c80}}
     .ops-ribbon{transform-origin:32px 32px;transition:transform .65s cubic-bezier(.18,.8,.2,1)}
     .ops-ribbon-face{opacity:.26;animation:ops-reflection 7s ease-in-out infinite}
     .ops-ribbon-edge{stroke-dasharray:20 105;stroke-dashoffset:20;animation:ops-edge-light 7s ease-in-out infinite}

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { buildPromptAuditListQueries, moderationRequestMatch, recordsCte } from './repository.js'
+import { buildPromptAuditListQueries, moderationRequestMatch, recordsCte, PromptAuditRepository } from './repository.js'
 
 describe('prompt audit record correlation and retention', () => {
   it('uses the shared request id to attach the captured full input', () => {
@@ -11,10 +11,14 @@ describe('prompt audit record correlation and retention', () => {
     expect(sql).not.toContain('LEFT(candidate.prompt_text, 240) = COALESCE(l.input_excerpt')
   })
 
-  it('correlates every WS turn through its connection request id', () => {
+  it('场景-006-18：逐轮编号优先，仅允许双向唯一的连接级关联', () => {
     expect(moderationRequestMatch('prompt', 'log')).toContain("prompt.endpoint = '/v1/responses#websocket'")
     expect(moderationRequestMatch('prompt', 'log')).toContain("SPLIT_PART(prompt.request_id, '.ws.', 1)")
-    expect(moderationRequestMatch('prompt', 'log')).toContain('END = log.request_id')
+    const sql = moderationRequestMatch('prompt', 'log')
+    expect(sql).toContain('END = log.request_id')
+    expect(sql).toContain('exact_log.request_id = prompt.request_id')
+    expect(sql).toContain('sibling.id <> prompt.id')
+    expect(sql).toContain('other.id <> log.id')
   })
 
   it('calculates every deadline from the message creation time', () => {
@@ -74,4 +78,51 @@ describe('prompt audit record correlation and retention', () => {
     expect(aggregates.sql).not.toContain('resolve_user_status')
     expect(aggregates.sql).not.toContain('prompt_media')
   })
+})
+
+it('场景-006-19：回滚不删文件，提交后只核销已删除的图片并重试失败项', async () => {
+  const repository = new PromptAuditRepository({ host: 'localhost', port: 5432, database: 'test', user: 'test',
+    password: '', mediaPath: '/unused', normalRetentionDays: 7, riskRetentionDays: 30 })
+  const entries = [{relative_path: 'a', byte_size: 1}, {relative_path: 'b', byte_size: 2}]
+  let rollback = true
+  let committed = false
+  const client = {
+    release: vi.fn(),
+    query: vi.fn(async (sql: string) => {
+      if (sql.includes('FOR UPDATE') && sql.includes('purge_before')) return { rows: [{}] }
+      if (sql.includes('INSERT INTO')) return { rows: [{ images: '2', bytes: '3' }] }
+      if (sql.includes('DELETE FROM')) return { rowCount: 1 }
+      if (sql === 'COMMIT') {
+        if (rollback) throw new Error('commit failed')
+        committed = true
+      }
+      return { rows: [] }
+    }),
+  }
+  const pool = {
+    connect: async () => client,
+    query: vi.fn(async (sql: string, values: [string | string[]]) => {
+      if (sql.includes('COUNT(*)')) return { rows: [{ count: entries.length, bytes: 2 }] }
+      if (sql.includes('DELETE FROM')) {
+        for (const name of values[0]) entries.splice(entries.findIndex(row => row.relative_path === name), 1)
+        return { rows: [] }
+      }
+      return { rows: entries.filter(row => row.relative_path > String(values[0])) }
+    }),
+  }
+  const remove = vi.fn(async ([path]: string[]) => {
+    expect(committed).toBe(true)
+    if (path === 'b' && remove.mock.calls.length === 2) throw new Error('busy')
+  })
+  Object.assign(repository, { pool, mediaStore: { remove } })
+  await expect(repository.purge(new Date())).rejects.toThrow('commit failed')
+  expect(client.query).toHaveBeenCalledWith('ROLLBACK')
+  expect(remove).not.toHaveBeenCalled()
+  rollback = false
+  expect(await repository.purge(new Date())).toMatchObject({deletedRecords: 1, deletedImages: 1, pendingImages: 1, freedImageBytes: 1})
+  expect(repository.retentionPending).toBe(true)
+  await repository.retryRetention()
+  expect(remove.mock.calls.map(([paths]) => paths)).toEqual([['a'], ['b'], ['b']])
+  expect(repository.retentionPending).toBe(false)
+  expect(entries).toEqual([])
 })

@@ -76,6 +76,10 @@ export interface QuotaWindow {
 }
 
 export interface OpenAIQuota {
+  rate_limit_reset_credits?: {
+    available_count: number
+    credits?: Array<{ expires_at?: string }>
+  } | null
   rate_limit?: {
     primary_window?: QuotaWindow | null
   } | null
@@ -157,8 +161,12 @@ export class Sub2ApiClient {
   constructor(
     private readonly baseUrl: string,
     private readonly adminApiKey: string,
-    private readonly timeoutMs: number,
+    private timeoutMs: number,
   ) {}
+
+  setTimeoutSeconds(seconds: number): void {
+    this.timeoutMs = seconds * 1000
+  }
 
   async publicSettings(): Promise<PublicSettings> {
     return this.request<PublicSettings>('/settings/public')
@@ -196,16 +204,22 @@ export class Sub2ApiClient {
     return `${apiPath}/auth/oauth/${provider}/start?${query.toString()}`
   }
 
-  async resolveOpenAIAccount(email: string): Promise<OpenAIAccount> {
-    const query = new URLSearchParams({ page: '1', page_size: '50', platform: 'openai', search: email })
-    const result = await this.adminRequest<Paginated<OpenAIAccount>>(`/admin/accounts?${query.toString()}`)
-    const normalized = email.toLowerCase()
-    const exact = result.items.filter((account) => {
-      const candidates = [account.name, account.credentials?.email, account.extra?.email]
-      return candidates.some((candidate) => typeof candidate === 'string' && candidate.toLowerCase() === normalized)
-    })
+  private readonly resolving = new Map<string, Promise<OpenAIAccount>>()
+
+  async resolveOpenAIAccount(email: string, scope = ''): Promise<OpenAIAccount> {
+    const key = scope + ':' + email.toLowerCase()
+    const pending = this.resolving.get(key)
+    if (pending) return pending
+    const request = this.lookupAccount(email)
+    this.resolving.set(key, request)
+    try { return await request }
+    finally { this.resolving.delete(key) }
+  }
+
+  private async lookupAccount(email: string): Promise<OpenAIAccount> {
+    const accounts = await this.paginate<OpenAIAccount>('/admin/accounts', { platform: 'openai', search: email })
+    const exact = accounts.filter(account => accountEmail(account).toLowerCase() === email.toLowerCase())
     if (exact.length === 1) return exact[0]!
-    if (result.items.length === 1) return result.items[0]!
     if (exact.length > 1) throw new Error(`OpenAI 账号邮箱不唯一: ${email}`)
     throw new Error(`未找到 OpenAI 账号: ${email}`)
   }
@@ -263,6 +277,9 @@ export class Sub2ApiClient {
           rpm_limit: limits.rpmLimit,
         },
       })
+      if (result.affected !== batch.length) {
+        throw new Error(`本批计划更新 ${batch.length} 人，实际 ${result.affected} 人，等待重新核对`)
+      }
       affected += result.affected
     }
     return affected
@@ -285,9 +302,16 @@ export class Sub2ApiClient {
 
   async accountInfrastructure(configuredAccounts: AccountConfig[]): Promise<AccountInfrastructure[]> {
     const accounts = await this.paginate<OpenAIAccount>('/admin/accounts', { platform: 'openai' })
+    const byEmail = new Map<string, OpenAIAccount | null>()
+    for (const account of accounts) {
+      const email = accountEmail(account).toLowerCase()
+      byEmail.set(email, byEmail.has(email) ? null : account)
+    }
     return configuredAccounts.map((configured) => {
-      const normalizedEmail = configured.email.toLowerCase()
-      const account = accounts.find((candidate) => accountEmail(candidate).toLowerCase() === normalizedEmail)
+      const account = byEmail.get(configured.email.toLowerCase())
+      if (account === null) {
+        return { accountKey: configured.key, email: configured.email, proxy: null, error: 'OpenAI 账号邮箱不唯一' }
+      }
       if (!account) {
         return { accountKey: configured.key, email: configured.email, proxy: null, error: '未找到 sub2api OpenAI 账号' }
       }
@@ -312,6 +336,16 @@ export class Sub2ApiClient {
 
   async openAIQuota(accountId: number): Promise<OpenAIQuota> {
     return this.adminRequest<OpenAIQuota>(`/admin/openai/accounts/${accountId}/quota`)
+  }
+
+  async useResetCredit(accountId: number): Promise<'redeemed' | 'unavailable'> {
+    const result = await this.adminRequest<{ code: string; windows_reset: number; credit?: { status: string } }>(
+      `/admin/openai/accounts/${accountId}/reset-quota`, { method: 'POST' },
+    )
+    if (result?.code === 'no_credit') return 'unavailable'
+    if (result?.code === 'ok' || result?.code === 'success' || result?.credit?.status === 'redeemed'
+      || (Number.isInteger(result?.windows_reset) && result.windows_reset > 0)) return 'redeemed'
+    throw new Error('上游未确认重置卡使用结果')
   }
 
   async accountUsage(accountId: number): Promise<AccountUsage> {
@@ -341,7 +375,7 @@ export class Sub2ApiClient {
       const query = new URLSearchParams({ page: String(page), page_size: '100', status: 'active' })
       const result = await this.adminRequest<Paginated<UserSubscription>>(`/admin/subscriptions?${query.toString()}`)
       found.push(...result.items.filter((subscription) => wanted.has(subscription.group_id)))
-      if (page >= result.pages) break
+      if (!result.pages || page >= result.pages) break
       page += 1
     } while (true)
     return found
@@ -373,7 +407,7 @@ export class Sub2ApiClient {
       const query = new URLSearchParams({ ...params, page: String(page), page_size: '100' })
       const result = await this.adminRequest<Paginated<T>>(`${path}?${query.toString()}`)
       items.push(...result.items)
-      if (page >= result.pages) break
+      if (!result.pages || page >= result.pages) break
       page += 1
     } while (true)
     return items

@@ -4,6 +4,26 @@
 
 边界：Sub2API 只用官方镜像；生产机不运行 Node.js、npm 或 Docker 构建；不得覆盖 `.env`、`config.json`、`data/`。
 
+## 3.11.0 液态玻璃与额度自动化
+
+从 3.10.10 正式版升级，先完成[准备](#准备)中的数据库、配置目录和 Nginx 检查。备份编排，确认发件箱与隔离区均为空。先切换控制台，核对健康、自动任务和静态资源。中继运行代码及配置与当前版本一致时保留现有连接，其余情况再单独切换中继。回滚只恢复旧镜像与配套编排，不覆盖配置、数据或已执行的额度变更。
+
+## 临期自动使用重置卡
+
+在「设置 → 同步参数 → 周期重置」管理所有启用的受管账号。配置缺少 `reset_sync.auto_use_reset_credit` 和 `reset_sync.reset_credit_lead_minutes` 时，服务启动即按开启、提前 30 分钟执行。提前时间使用正整数分钟。若要停用，可以在启动前将开关设为 `false`，或在控制台关闭后保存。关闭保留提前分钟数。
+
+周期重置任务复用配额读取，发现任一卡进入临期范围时，向 [Sub2API](https://github.com/Wei-Shaw/sub2api/blob/v0.2.18/backend/internal/handler/admin/openai_oauth_handler.go) 的 `POST /api/v1/admin/openai/accounts/:id/reset-quota` 申请使用一张。上游决定扣哪张，可能扣除更晚到期的卡。手动执行周期检查也会触发此规则。Sub2API 本身按用量阈值自动用卡的开关独立生效，部署前请核对两处设置。
+
+在「活动 → 周期重置」查看记录。已知的临期边界会提前触发检查。服务停机、配额读取失败或上游没有提供有效到期时间时，无法保证及时用卡。同一账号同一触发时间只申请一次，结果不明时请核对上游用卡记录，避免重复手动消费。不要用真实扣卡来验证部署。
+
+## 按账号余量自动再均分
+
+系统设置 → 账号与分组，每个账号单独设置「余量自动再均分」，保存配置后生效，默认关闭。沿用容量同步周期，可在同步参数调整为更短周期；运维总览手动执行容量同步也会检查再均分。
+
+开启后按[严格预算](../specs/003-动态容量同步.md#场景)检查。先扣预留、标准成本和各有效订阅未用周限，已分配金额更大时按已分配金额扣除。剩余部分按配置份数和有效订阅数中的较大值均分，向下取整至美分。未知用量或未完成轮次不再满足最新预算时暂停追加。保留已发额度。账号页区分估算余量和可追加金额。
+
+新周期先停用再均分并保存，再恢复基础周限和重置原订阅的周用量。若总览提示待核对，先查上游该订阅的实际执行记录。确定已重置时选「已执行」，确定未重置时选「未执行」，下一轮才会补发。证据不足时保留待核对，切勿凭当前用量重试。
+
 ## 3.10.10 Codex WebSocket 压缩续跑
 
 Codex 显式压缩完成后，中继用新的上游 WebSocket 发送新窗口的第一条完整请求，避免旧连接保留压缩触发状态。目标、工具结果、客户端连接和审计序号继续沿用。
@@ -60,7 +80,7 @@ Ops「系统设置 → 请求限制」可维护默认/用户上限（1–100 MiB
 
 ## 准备
 
-1. 复制项目目录，首次使用 `cp -n .env.example .env` 和 `cp -n config.example.json config.json` 创建本地配置，设置权限为 `600`；填写全部占位符。
+1. 复制项目目录，首次使用 `cp -n .env.example .env` 和 `mkdir -p runtime-config && cp -n config.example.json runtime-config/config.json` 创建本地配置，设置权限为 `600`；填写全部占位符。
 2. `SUB2API_DOCKER_NETWORK` 指向 Sub2API 网络；`WS_RELAY_UPSTREAM_ORIGIN` 使用容器内源站，禁止公网环路。
 3. 按下节准备数据库角色并应用 `server/prompt-audit/schema.sql`；运行账号不负责建库授权。
 4. 按下节定义 Nginx upstream 和升级连接 map，再安装 OAuth 与审计片段，先执行 `nginx -t`。
@@ -69,9 +89,12 @@ Ops「系统设置 → 请求限制」可维护默认/用户上限（1–100 MiB
 ```bash
 mkdir -p data/prompt-media data/ws-audit-outbox data/request-limits
 chown -R 1000:1000 data
-chown 1000:1000 config.json
-chmod 600 config.json
+chown 1000:1000 runtime-config runtime-config/config.json
+chmod 700 runtime-config
+chmod 600 runtime-config/config.json
 ```
+
+既有环境保留原 `.env`、`data/`、请求策略和有效配置。首次升级时核对后将原配置用 `cp -n config.json runtime-config/config.json` 放入新目录，避免单文件挂载阻止原子替换。为中继增加独立的 WS_RELAY_DB_USER、WS_RELAY_DB_PASSWORD，先应用新审计结构，更新两份 Nginx 片段并核对日志脱敏。新配置必须通过权限和数据库检查再切换服务。
 
 ## 数据库准备
 
@@ -80,13 +103,17 @@ chmod 600 config.json
 ```sql
 CREATE ROLE sub2api_ops_reader LOGIN;
 CREATE ROLE sub2api_ops_writer LOGIN;
+CREATE ROLE sub2api_ops_relay LOGIN;
+\password sub2api_ops_relay
 \password sub2api_ops_reader
 \password sub2api_ops_writer
-GRANT CONNECT ON DATABASE sub2api TO sub2api_ops_reader, sub2api_ops_writer;
+GRANT CONNECT ON DATABASE sub2api TO sub2api_ops_reader, sub2api_ops_writer, sub2api_ops_relay;
 GRANT USAGE ON SCHEMA public TO sub2api_ops_reader, sub2api_ops_writer;
 GRANT SELECT ON public.usage_logs, public.users, public.user_subscriptions TO sub2api_ops_reader;
 \i server/prompt-audit/schema.sql
 ```
+
+中继角色仅能执行 `sub2api_ops.resolve_gateway_user(text)`，不授予审计表读写或 `resolve_api_key(text)` 执行权限。
 
 从项目根目录运行 psql，以具备建 schema、函数及授权权限的管理员执行。`schema.sql` 中的审计角色固定为 `sub2api_ops_writer`，与 `.env.example` 一致；`.env` 的 `SUB2API_DB_USER` 填 `sub2api_ops_reader`。数据库地址必须能被运行 Ops 的主机或容器访问。
 
@@ -125,19 +152,20 @@ Compose 加入现有外部 Docker 网络，`.env` 中的 `SUB2API_DOCKER_NETWORK
 ## 本地构建
 
 ```bash
+npm --prefix liquid-glass-react ci
 npm ci
 npm run typecheck
 npm test
 npm run build
-docker buildx build --platform linux/amd64 -t sub2api-operations-console:3.10.4 --load .
-docker save sub2api-operations-console:3.10.4 | gzip > sub2api-operations-console-3.10.4-amd64.tar.gz
-scp sub2api-operations-console-3.10.4-amd64.tar.gz root@目标服务器:/tmp/
+docker buildx build --platform linux/amd64 -t sub2api-operations-console:3.11.0 --load .
+docker save sub2api-operations-console:3.11.0 | gzip > sub2api-operations-console-3.11.0-amd64.tar.gz
+scp sub2api-operations-console-3.11.0-amd64.tar.gz root@目标服务器:/tmp/
 ```
 
 ## 服务器启动
 
 ```bash
-gzip -dc /tmp/sub2api-operations-console-3.10.4-amd64.tar.gz | docker load
+gzip -dc /tmp/sub2api-operations-console-3.11.0-amd64.tar.gz | docker load
 cd /opt/sub2api-ops
 sudo ./deploy/install-operations-console.sh --no-build
 ```

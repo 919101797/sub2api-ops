@@ -54,6 +54,7 @@ describe('Dialog', () => {
     trigger.focus()
     fireEvent.click(trigger)
     expect(screen.getByRole('dialog')).toHaveFocus()
+    expect(screen.getByRole('dialog').querySelector(':scope > .lg-glass')).toHaveAttribute('aria-hidden', 'true')
     fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
     expect(screen.getByRole('button', { name: '末尾操作' })).toHaveFocus()
     fireEvent.keyDown(document, { key: 'Tab' })

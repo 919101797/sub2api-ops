@@ -1,0 +1,4 @@
+interface:
+  display_name: "Liquid Glass React"
+  short_description: "为 React 项目接入液态玻璃组件，开发交互示例并验证渲染性能"
+  default_prompt: "用 $liquid-glass-react 添加一个带搜索和日期筛选的表格，并在 Storybook 验证交互。"

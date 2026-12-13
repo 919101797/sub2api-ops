@@ -1,5 +1,7 @@
-import type { ButtonHTMLAttributes, PropsWithChildren, ReactNode } from 'react'
-import { LoaderCircle } from 'lucide-react'
+import type { ButtonHTMLAttributes, ComponentProps, PropsWithChildren, ReactNode } from 'react'
+import { GlassButton, GlassInput as Input, GlassLayer } from '@liquid-glass/react'
+import { LoaderCircle, Search } from 'lucide-react'
+import { Link } from 'react-router-dom'
 
 export function Button({
   children,
@@ -13,16 +15,36 @@ export function Button({
   busy?: boolean
 }) {
   return (
-    <button
-      className={`button button--${variant} ${className}`}
-      type={type}
+    <GlassButton
       {...props}
+      type={type}
+      className={`button button--${variant} ${className}`}
       aria-busy={busy || undefined}
       disabled={busy || props.disabled}
+      destructive={variant === 'danger'}
     >
       {busy && <LoaderCircle size={15} className="spin" aria-hidden="true" />}
       {children}
-    </button>
+    </GlassButton>
+  )
+}
+
+export function ButtonLink({ children, ...props }: ComponentProps<typeof Link>) {
+  return (
+    <Link {...props} className="button button--primary button-link">
+      <GlassLayer />
+      {children}
+    </Link>
+  )
+}
+
+export function GlassInput({ search, className = '', ...props }: ComponentProps<'input'> & { search?: boolean }) {
+  return (
+    <Input
+      {...props}
+      className={`glass-input ${className}`}
+      leading={search ? <Search size={16} aria-hidden="true" /> : null}
+    />
   )
 }
 
@@ -38,11 +60,16 @@ export function StatusPill({
   )
 }
 
-export function PageHeading({ title, actions }: { title: string; actions?: ReactNode }) {
+export function PageHeading({ title, controls, actions }: {
+  title: string
+  controls?: ReactNode
+  actions?: ReactNode
+}) {
   return (
     <header className="page-heading">
       <h1>{title}</h1>
-      {actions && <div className="page-heading__actions">{actions}</div>}
+      {controls}
+      <div className="page-heading__actions">{actions}</div>
     </header>
   )
 }

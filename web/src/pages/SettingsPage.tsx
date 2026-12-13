@@ -1,25 +1,12 @@
-import { SelectionRail, SelectionIndicator } from '../components/SelectionRail'
+import { GlassLayer, GlassSwitch as Switch } from '@liquid-glass/react'
+import { SelectionRail } from '../components/SelectionRail'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  CalendarX2,
-  Clock3,
-  Database,
-  Eraser,
-  Gauge,
-  Globe2,
-  HardDrive,
-  Image,
-  Plus,
-  RefreshCw,
-  Save,
-  ShieldCheck,
-  Trash2,
-} from 'lucide-react'
-import Select, { type MultiValue, type SingleValue } from 'react-select'
+import type { MultiValue, SingleValue } from 'react-select'
+import { ChoiceMenu, OpsSelect } from '@/components/OpsSelect'
 
 import type { AccountConfig, DashboardResponse, ServiceConfig, SettingsOptionsResponse } from '@shared/contracts'
-import { Button, PageHeading } from '@/components/ui'
+import { Button, GlassInput, PageHeading, StatusPill } from '@/components/ui'
 import { RequestLimitsPanel } from '@/components/RequestLimitsPanel'
 import { ConfirmDialog } from '@/components/Dialog'
 import { api } from '@/lib/api'
@@ -62,7 +49,6 @@ interface TimezoneOption {
   label: string
 }
 
-const portalStyles = { menuPortal: (base: Record<string, unknown>) => ({ ...base, zIndex: 60 }) }
 const timezoneOptions: TimezoneOption[] = [...new Set(['UTC', ...Intl.supportedValuesOf('timeZone')])].map(
   (timezone) => ({ value: timezone, label: timezone }),
 )
@@ -109,6 +95,7 @@ function selectedTimezoneOption(timezone: string): TimezoneOption {
 }
 
 export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
+  const [revision, setRevision] = useState(dashboard.configRevision)
   const [activeTab, setActiveTab] = useState('accounts')
   const [requestsVisited, setRequestsVisited] = useState(false)
   const [savedConfig, setSavedConfig] = useState(() => structuredClone(dashboard.config))
@@ -126,22 +113,34 @@ export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
   const storage = useQuery({
     queryKey: ['prompt-storage'],
     queryFn: api.promptStorage,
+    enabled: activeTab === 'storage',
     staleTime: 30_000,
   })
   const save = useMutation({
-    mutationFn: api.saveConfig,
-    onSuccess: (config) => {
+    mutationFn: (config: ServiceConfig) => api.saveConfig(config, revision),
+    onSuccess: ({config, revision}) => {
+      setRevision(revision)
       setDraft(structuredClone(config))
       setSavedConfig(structuredClone(config))
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       void queryClient.invalidateQueries({ queryKey: ['prompt-storage'] })
     },
   })
+  const reload = useMutation({
+    mutationFn: () => api.dashboard(),
+    onSuccess: latest => {
+      setRevision(latest.configRevision)
+      setSavedConfig(structuredClone(latest.config))
+      setDraft(structuredClone(latest.config))
+      queryClient.setQueryData(['dashboard'], latest)
+      save.reset()
+    },
+  })
   const purge = useMutation({
     mutationFn: api.purgePrompts,
     onSuccess: async (result) => {
       setPurgeNotice(
-        `已删除 ${result.deletedRecords.toLocaleString('zh-CN')} 条审计记录和 ${result.deletedImages.toLocaleString('zh-CN')} 张图片，释放图片文件 ${fileSize(result.freedImageBytes)}。`,
+        `已删除 ${result.deletedRecords.toLocaleString('zh-CN')} 条审计记录和 ${result.deletedImages.toLocaleString('zh-CN')} 张图片，释放图片文件 ${fileSize(result.freedImageBytes)}。${result.pendingImages ? `还有 ${result.pendingImages} 张图片待重试。` : ''}`,
       )
       setPurgeBefore('')
       setPurgeTarget(null)
@@ -226,11 +225,11 @@ export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
     save.mutate(draft)
   }
   const settingsTabs = [
-    { key: 'accounts', label: '账号与分组' },
-    { key: 'sync', label: '同步参数' },
-    { key: 'concurrency', label: '峰谷策略' },
-    { key: 'storage', label: '内容与存储' },
-    { key: 'requests', label: '请求限制' },
+    { key: 'accounts', label: '账号与分组', short: '账号' },
+    { key: 'sync', label: '同步参数', short: '同步' },
+    { key: 'concurrency', label: '峰谷策略', short: '峰谷' },
+    { key: 'storage', label: '内容与存储', short: '存储' },
+    { key: 'requests', label: '请求限制', short: '限制' },
   ]
   const confirmPurgeBefore = () => {
     purge.reset()
@@ -243,787 +242,767 @@ export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
 
   return (
     <>
-      <PageHeading
-        title="系统设置"
-        actions={
-          <div className="settings-save-actions">
-            <span className={dirty ? 'draft-status is-dirty' : 'draft-status'}>
-              {dirty ? '有未保存的更改' : '配置已同步'}
-            </span>
-            <Button type="submit" form="settings-form" busy={save.isPending} disabled={!dirty}>
-              <Save size={16} aria-hidden="true" />
-              保存配置
-            </Button>
+      <div className="settings-masthead">
+        <PageHeading
+          title="系统设置"
+          controls={
+            <SelectionRail
+              className="settings-tabs"
+              name="设置分类"
+              panelPrefix="settings"
+              value={activeTab}
+              items={settingsTabs.map(({ key, label, short }) => ({
+                value: key,
+                label: (
+                  <>
+                    <span className="rail-full">{label}</span>
+                    <span className="rail-short" aria-hidden="true">{short}</span>
+                  </>
+                ),
+              }))}
+              onChange={(key) => {
+                setActiveTab(key)
+                if (key === 'requests') setRequestsVisited(true)
+              }}
+            />
+          }
+          actions={
+            activeTab !== 'requests' && <div className="settings-save-actions">
+              <span className={dirty ? 'draft-status is-dirty' : 'draft-status'}>
+                {dirty ? '有未保存的更改' : '配置已同步'}
+              </span>
+              {dirty && (
+                <Button
+                  variant="quiet"
+                  disabled={save.isPending}
+                  onClick={() => {
+                    setDraft(structuredClone(savedConfig))
+                    save.reset()
+                  }}
+                >
+                  撤销更改
+                </Button>
+              )}
+              <Button type="submit" form="settings-form" busy={save.isPending} disabled={!dirty}>
+                保存配置
+              </Button>
+            </div>
+          }
+        />
+        {activeTab !== 'requests' && !dirty && save.isSuccess && (
+          <div className="save-notice" role="status">
+            {save.data.warning ?? '配置已生效，下一轮同步将使用新参数。'}
           </div>
-        }
-      />
-      {save.isSuccess && (
-        <div className="save-notice" role="status">
-          配置已生效，下一轮同步将使用新参数。
-        </div>
-      )}
-      {save.error && (
-        <div className="form-error" role="alert">
-          {save.error.message}
-        </div>
-      )}
-      {settingsOptions.error && (
-        <div className="form-error" role="alert">
-          无法读取 sub2api 账号、用户与分组列表：{settingsOptions.error.message}
-        </div>
-      )}
-
-      <SelectionRail variant="line" className="settings-tabs" role="tablist" aria-label="设置分类">
-        {settingsTabs.map((tab, index) => (
-          <button
-            key={tab.key}
-            id={`settings-tab-${tab.key}`}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.key}
-            aria-controls={`settings-panel-${tab.key}`}
-            tabIndex={activeTab === tab.key ? 0 : -1}
-            onClick={() => { setActiveTab(tab.key); if (tab.key === 'requests') setRequestsVisited(true) }}
-            onKeyDown={(event) => {
-              const next =
-                event.key === 'ArrowRight'
-                  ? (index + 1) % settingsTabs.length
-                  : event.key === 'ArrowLeft'
-                    ? (index + settingsTabs.length - 1) % settingsTabs.length
-                    : event.key === 'Home'
-                      ? 0
-                      : event.key === 'End'
-                        ? settingsTabs.length - 1
-                        : null
-              if (next === null) return
-              event.preventDefault()
-              setActiveTab(settingsTabs[next]!.key)
-              if (settingsTabs[next]!.key === 'requests') setRequestsVisited(true)
-              document.getElementById(`settings-tab-${settingsTabs[next]!.key}`)?.focus()
-            }}
-          >
-            <SelectionIndicator active={activeTab === tab.key} />{tab.label}
-          </button>
-        ))}
-      </SelectionRail>
-      <form ref={formRef} id="settings-form" noValidate onSubmit={submitConfig}>
-        <fieldset className="settings-form-fields" disabled={save.isPending}>
-          <section
-            id="settings-panel-storage"
-            data-settings-panel="storage"
-            role="tabpanel"
-            aria-labelledby="settings-tab-storage"
-            hidden={activeTab !== 'storage'}
-            className="settings-section audit-storage-settings"
-          >
-            <header>
-              <h2>内容留存与服务器空间</h2>
-              <Button variant="secondary" busy={storage.isFetching} onClick={() => void storage.refetch()}>
-                <RefreshCw size={14} aria-hidden="true" />
-                刷新统计
-              </Button>
-            </header>
-            {storage.error && (
-              <div className="form-error" role="alert">
-                无法读取审计存储统计：{storage.error.message}
-              </div>
-            )}
-            <div className="audit-storage-metrics">
-              <article>
-                <Database size={17} aria-hidden="true" />
-                <span>审计日志</span>
-                <strong>{storage.data?.logs.records.toLocaleString('zh-CN') ?? '—'} 条</strong>
-                <small>PostgreSQL 实际占用 {fileSize(storage.data?.logs.databaseBytes)}</small>
-              </article>
-              <article>
-                <Image size={17} aria-hidden="true" />
-                <span>持久化图片</span>
-                <strong>{storage.data?.images.files.toLocaleString('zh-CN') ?? '—'} 张</strong>
-                <small>宿主机目录占用 {fileSize(storage.data?.images.bytes)}</small>
-              </article>
-              <article>
-                <HardDrive size={17} aria-hidden="true" />
-                <span>总体空间</span>
-                <strong>{fileSize(storage.data?.totalBytes)}</strong>
-                <small>日志表与图片文件合计</small>
-              </article>
-              <article>
-                <CalendarX2 size={17} aria-hidden="true" />
-                <span>手动清理界限</span>
-                <strong>
-                  {storage.data && Date.parse(storage.data.purgeBefore) > 86_400_000
-                    ? dateTime(storage.data.purgeBefore)
-                    : '尚未执行'}
-                </strong>
-                <small>更早的 sub2api 摘要也不再展示</small>
-              </article>
-            </div>
-            <div className="audit-retention-grid">
-              <label>
-                <span>单次审计正文上限（MiB）</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="16"
-                  step="1"
-                  value={draft.promptAudit.maxRequestBodyMiB}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      promptAudit: { ...draft.promptAudit, maxRequestBodyMiB: Number(event.target.value) },
-                    })
-                  }
-                />
-                <small>只审计声明大小不超过此值的 HTTP 请求和 WebSocket 消息；超限或大小未知时直接跳过正文。</small>
-              </label>
-              <label>
-                <span>正常记录与图片保留（天）</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="365"
-                  value={draft.promptAudit.normalRetentionDays}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      promptAudit: { ...draft.promptAudit, normalRetentionDays: Number(event.target.value) },
-                    })
-                  }
-                />
-                <small>从每条消息的创建时间起计算，不因查看或统计周期延长</small>
-              </label>
-              <label>
-                <span>风险记录与图片保留（天）</span>
-                <input
-                  type="number"
-                  min={draft.promptAudit.normalRetentionDays}
-                  max="3650"
-                  value={draft.promptAudit.riskRetentionDays}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      promptAudit: { ...draft.promptAudit, riskRetentionDays: Number(event.target.value) },
-                    })
-                  }
-                />
-                <small>同样从消息创建时间起计算；系统每天清理到期记录</small>
-              </label>
-              <div className="audit-purge-before">
-                <label>
-                  <span>删除此日期时间之前的数据</span>
-                  <input
-                    type="datetime-local"
-                    step="60"
-                    value={purgeBefore}
-                    max={currentLocalDateTime()}
-                    onChange={(event) => setPurgeBefore(event.target.value)}
-                  />
-                </label>
-                <Button
-                  variant="secondary"
-                  busy={purge.isPending && purge.variables?.scope === 'before'}
-                  disabled={!purgeBefore}
-                  onClick={confirmPurgeBefore}
-                >
-                  <CalendarX2 size={14} aria-hidden="true" />
-                  按日期删除
+        )}
+        {activeTab !== 'requests' && save.error && (
+          <div className="form-error" role="alert">
+            {save.error.message}
+            {'status' in save.error && save.error.status === 409 &&
+              <Button variant="secondary" busy={reload.isPending} onClick={() => reload.mutate()}>放弃草稿并加载最新配置</Button>}
+            {reload.error?.message}
+          </div>
+        )}
+      </div>
+      <div className="workspace-sheet">
+        <GlassLayer edge />
+        {settingsOptions.error && (
+          <div className="form-error" role="alert">
+            无法读取 sub2api 账号、用户与分组列表：{settingsOptions.error.message}
+          </div>
+        )}
+        <form ref={formRef} id="settings-form" noValidate onSubmit={submitConfig}>
+          <fieldset className="settings-form-fields" disabled={save.isPending}>
+            <section
+              id="settings-panel-storage"
+              data-settings-panel="storage"
+              role="tabpanel"
+              aria-labelledby="settings-tab-storage"
+              hidden={activeTab !== 'storage'}
+              className="settings-section audit-storage-settings"
+            >
+              <header>
+                <h2>内容留存与服务器空间</h2>
+                <Button variant="secondary" busy={storage.isFetching} onClick={() => void storage.refetch()}>
+                  刷新统计
                 </Button>
-              </div>
-              <div className="audit-purge-all">
-                <div>
-                  <strong>清空全部审计数据</strong>
-                  <span>永久删除全部完整提示词和图片；sub2api 原始风控表不会被修改。</span>
+              </header>
+              {storage.error && (
+                <div className="form-error" role="alert">
+                  无法读取审计存储统计：{storage.error.message}
                 </div>
-                <Button
-                  variant="danger"
-                  disabled={purge.isPending}
-                  busy={purge.isPending && purge.variables?.scope === 'all'}
-                  onClick={confirmPurgeAll}
-                >
-                  <Eraser size={14} aria-hidden="true" />
-                  清空全部
-                </Button>
+              )}
+              <div className="audit-storage-metrics">
+                <article>
+                  <span>审计日志</span>
+                  <strong>{storage.data?.logs.records.toLocaleString('zh-CN') ?? '—'} 条</strong>
+                  <small>PostgreSQL 实际占用 {fileSize(storage.data?.logs.databaseBytes)}</small>
+                </article>
+                <article>
+                  <span>持久化图片</span>
+                  <strong>{storage.data?.images.files.toLocaleString('zh-CN') ?? '—'} 张</strong>
+                  <small>宿主机目录占用 {fileSize(storage.data?.images.bytes)}</small>
+                </article>
+                <article>
+                  <span>总体空间</span>
+                  <strong>{fileSize(storage.data?.totalBytes)}</strong>
+                  <small>日志表与图片文件合计</small>
+                </article>
+                <article>
+                  <span>手动清理界限</span>
+                  <strong>
+                    {storage.data && Date.parse(storage.data.purgeBefore) > 86_400_000
+                      ? dateTime(storage.data.purgeBefore)
+                      : '尚未执行'}
+                  </strong>
+                  <small>更早的 sub2api 摘要也不再展示</small>
+                </article>
               </div>
-            </div>
-            {purgeNotice && (
-              <div className="save-notice" role="status">
-                {purgeNotice}
-              </div>
-            )}
-            {purge.error && (
-              <div className="form-error" role="alert">
-                清理失败：{purge.error.message}
-              </div>
-            )}
-          </section>
-
-          <section
-            id="settings-panel-accounts"
-            data-settings-panel="accounts"
-            role="tabpanel"
-            aria-labelledby="settings-tab-accounts"
-            hidden={activeTab !== 'accounts'}
-            className="settings-section"
-          >
-            <header>
-              <h2>受管 OpenAI 账号</h2>
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  setDraft((current) => ({
-                    ...current,
-                    accounts: [...current.accounts, emptyAccount(current.accounts.length + 1)],
-                  }))
-                }
-              >
-                <Plus size={15} aria-hidden="true" />
-                添加账号
-              </Button>
-            </header>
-            <div className="account-settings-list">
-              {draft.accounts.map((account, index) => (
-                <fieldset key={`${account.key}-${index}`} className="account-settings">
-                  <legend>账号 {String(index + 1).padStart(2, '0')}</legend>
-                  <label className="span-2">
-                    <span>显示名称</span>
-                    <input
-                      value={account.label}
-                      onChange={(event) => changeAccount(index, { label: event.target.value })}
-                      required
-                    />
-                  </label>
-                  <label className="span-2">
-                    <span>OpenAI 账号</span>
-                    <Select<AccountOption, false>
-                      className="config-select"
-                      classNamePrefix="ops-select"
-                      value={selectedAccountOption(account.email, accountOptions)}
-                      options={accountOptions}
-                      onChange={(option: SingleValue<AccountOption>) =>
-                        option && changeAccount(index, { email: option.value })
-                      }
-                      isOptionDisabled={(option) =>
-                        (option.status !== 'active' && option.value !== account.email) ||
-                        draft.accounts.some(
-                          (candidate, candidateIndex) =>
-                            candidateIndex !== index && candidate.email.toLowerCase() === option.value.toLowerCase(),
-                        )
-                      }
-                      isLoading={settingsOptions.isLoading}
-                      isSearchable
-                      menuPosition="fixed"
-                      menuPortalTarget={document.body}
-                      styles={portalStyles}
-                      placeholder="搜索 OpenAI 账号或 ID"
-                      noOptionsMessage={() => '没有可用的 OpenAI 账号'}
-                      loadingMessage={() => '正在读取账号…'}
-                      aria-label={`账号 ${index + 1} 的 OpenAI 账号`}
-                    />
-                  </label>
+              <div className="audit-retention-grid">
+                <label>
+                  <span>单次审计正文上限（MiB）</span>
+                  <GlassInput
+                    type="number"
+                    min="1"
+                    max="16"
+                    step="1"
+                    value={draft.promptAudit.maxRequestBodyMiB}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        promptAudit: { ...draft.promptAudit, maxRequestBodyMiB: Number(event.target.value) },
+                      })
+                    }
+                  />
+                  <small>HTTP 和 WebSocket 超限或未声明大小时跳过正文审计。</small>
+                </label>
+                <label>
+                  <span>正常记录与图片保留（天）</span>
+                  <GlassInput
+                    type="number"
+                    min="1"
+                    max="365"
+                    value={draft.promptAudit.normalRetentionDays}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        promptAudit: { ...draft.promptAudit, normalRetentionDays: Number(event.target.value) },
+                      })
+                    }
+                  />
+                  <small>从消息创建时起算</small>
+                </label>
+                <label>
+                  <span>风险记录与图片保留（天）</span>
+                  <GlassInput
+                    type="number"
+                    min={draft.promptAudit.normalRetentionDays}
+                    max="3650"
+                    value={draft.promptAudit.riskRetentionDays}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        promptAudit: { ...draft.promptAudit, riskRetentionDays: Number(event.target.value) },
+                      })
+                    }
+                  />
+                  <small>从消息创建时起算，每日清理到期记录</small>
+                </label>
+                <div className="audit-purge-before">
                   <label>
-                    <span>稳定标识</span>
-                    <input
-                      value={account.key}
-                      pattern="[a-z0-9-]+"
-                      onChange={(event) => changeAccount(index, { key: event.target.value })}
-                      required
+                    <span>删除此日期时间之前的数据</span>
+                    <GlassInput
+                      type="datetime-local"
+                      step="60"
+                      value={purgeBefore}
+                      max={currentLocalDateTime()}
+                      onChange={(event) => setPurgeBefore(event.target.value)}
                     />
-                  </label>
-                  <label>
-                    <span>分配份数</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="100"
-                      value={account.shareCount}
-                      onChange={(event) => changeAccount(index, { shareCount: Number(event.target.value) })}
-                    />
-                  </label>
-                  <label>
-                    <span>预留不分配</span>
-                    <div className="reserve-input">
-                      <input
-                        aria-label={`账号 ${index + 1} 的预留值`}
-                        type="number"
-                        min="0"
-                        max={account.reserveMode === 'percent' ? 100 : 1_000_000}
-                        step="0.01"
-                        value={account.reserveValue}
-                        onChange={(event) => changeAccount(index, { reserveValue: Number(event.target.value) })}
-                      />
-                      <select
-                        aria-label={`账号 ${index + 1} 的预留单位`}
-                        value={account.reserveMode}
-                        onChange={(event) => {
-                          const reserveMode = event.target.value as AccountConfig['reserveMode']
-                          changeAccount(index, {
-                            reserveMode,
-                            reserveValue:
-                              reserveMode === 'percent' ? Math.min(100, account.reserveValue) : account.reserveValue,
-                          })
-                        }}
-                      >
-                        <option value="usd">USD</option>
-                        <option value="percent">百分比</option>
-                      </select>
-                    </div>
-                    <small>
-                      {account.reserveMode === 'percent'
-                        ? '按该账号整周期估算额度的百分比预留。'
-                        : '从该账号的整周期估算额度中扣除固定金额。'}
-                    </small>
-                  </label>
-                  <label className="span-2">
-                    <span>目标分组</span>
-                    <Select<GroupOption, true>
-                      className="config-select"
-                      classNamePrefix="ops-select"
-                      value={selectedGroupOptions(account.targetGroupIds, groupOptions)}
-                      options={groupOptions.map((option) => ({
-                        ...option,
-                        isDisabled:
-                          draft.fixedGroupIds.includes(option.value) ||
-                          draft.accounts.some(
-                            (candidate, candidateIndex) =>
-                              candidateIndex !== index && candidate.targetGroupIds.includes(option.value),
-                          ),
-                      }))}
-                      onChange={(options: MultiValue<GroupOption>) =>
-                        changeAccount(index, { targetGroupIds: options.map((option) => option.value) })
-                      }
-                      isOptionDisabled={(option) => Boolean(option.isDisabled)}
-                      isLoading={settingsOptions.isLoading}
-                      isMulti
-                      isSearchable
-                      closeMenuOnSelect={false}
-                      menuPosition="fixed"
-                      menuPortalTarget={document.body}
-                      styles={portalStyles}
-                      placeholder="搜索并选择分组"
-                      noOptionsMessage={() => '没有可用分组'}
-                      loadingMessage={() => '正在读取分组…'}
-                      aria-label={`账号 ${index + 1} 的目标分组`}
-                    />
-                  </label>
-                  <label className="toggle-field span-2">
-                    <input type="checkbox" aria-label={`账号 ${index + 1} 的余量自动再均分`}
-                      checked={account.redistributionEnabled}
-                      onChange={(event) => changeAccount(index, { redistributionEnabled: event.target.checked })} />
-                    <span><strong>余量自动再均分</strong>
-                      <small>开启并保存后主动均分扣除已用和预留的估算余量，无需等待成员用完。后续按容量同步间隔只追加新增未分配额度，关闭后保留已发额度；账号重置进入新周期后自动关闭，需重新开启。</small>
-                    </span>
-                  </label>
-                  <label className="toggle-field span-2">
-                    <input
-                      type="checkbox"
-                      checked={account.enabled}
-                      onChange={(event) => changeAccount(index, { enabled: event.target.checked })}
-                    />
-                    <span>
-                      <strong>启用自动化</strong>
-                      <small>禁用后保留历史状态，但不再查询或写入。</small>
-                    </span>
                   </label>
                   <Button
-                    variant="quiet"
-                    className="account-delete"
-                    disabled={draft.accounts.length <= 1}
-                    onClick={() =>
-                      setDraft((current) => ({
-                        ...current,
-                        accounts: current.accounts.filter((_, accountIndex) => accountIndex !== index),
-                      }))
-                    }
+                    variant="secondary"
+                    busy={purge.isPending && purge.variables?.scope === 'before'}
+                    disabled={!purgeBefore}
+                    onClick={confirmPurgeBefore}
                   >
-                    <Trash2 size={15} aria-hidden="true" />
-                    删除
+                    按日期删除
                   </Button>
-                </fieldset>
-              ))}
-            </div>
-          </section>
-
-          <section
-            id="settings-panel-concurrency"
-            data-settings-panel="concurrency"
-            role="tabpanel"
-            aria-labelledby="settings-tab-concurrency"
-            hidden={activeTab !== 'concurrency'}
-            className="settings-section concurrency-policy"
-          >
-            <header>
-              <div>
-                <h2>用户峰谷限流策略</h2>
-                <p>在业务高峰收紧 Sub2API 用户并发与 RPM，闲时自动恢复。</p>
-              </div>
-              <span className={`policy-state ${draft.userConcurrencySchedule.enabled ? 'policy-state--enabled' : ''}`}>
-                {draft.userConcurrencySchedule.enabled ? '策略已开启' : '策略已关闭'}
-              </span>
-            </header>
-            <div className="concurrency-policy__body">
-              <div className="concurrency-policy__control">
-                <label className="toggle-field">
-                  <input
-                    type="checkbox"
-                    checked={draft.userConcurrencySchedule.enabled}
-                    onChange={(event) => changeConcurrencySchedule({ enabled: event.target.checked })}
-                  />
-                  <span>
-                    <strong>启用自动峰谷策略</strong>
-                    <small>关闭并保存后，活跃用户会立即恢复为闲时的并发与 RPM 上限。</small>
-                  </span>
-                </label>
-                <label className="concurrency-policy__timezone">
-                  <span>
-                    <Globe2 size={15} aria-hidden="true" />
-                    策略时区
-                  </span>
-                  <Select<TimezoneOption, false>
-                    className="config-select"
-                    classNamePrefix="ops-select"
-                    value={selectedTimezoneOption(draft.userConcurrencySchedule.timezone)}
-                    options={timezoneOptions}
-                    onChange={(option: SingleValue<TimezoneOption>) =>
-                      option && changeConcurrencySchedule({ timezone: option.value })
-                    }
-                    isSearchable
-                    menuPosition="fixed"
-                    menuPortalTarget={document.body}
-                    styles={portalStyles}
-                    aria-label="峰谷策略时区"
-                  />
-                  <small>高峰时段按该时区计算，不读取服务器时区。</small>
-                </label>
-                <div className="concurrency-policy__rules">
-                  <article className="concurrency-policy__peak-rule">
-                    <Clock3 size={16} aria-hidden="true" />
-                    <div>
-                      <span>工作日高峰</span>
-                      <div className="peak-window-list">
-                        {draft.userConcurrencySchedule.peakWindows.map((window, index) => (
-                          <div className="peak-window" key={index}>
-                            <label>
-                              <span className="sr-only">{`高峰时段 ${index + 1} 开始`}</span>
-                              <input
-                                aria-label={`高峰时段 ${index + 1} 开始`}
-                                type="time"
-                                value={window.start}
-                                onChange={(event) => changePeakWindow(index, { start: event.target.value })}
-                              />
-                            </label>
-                            <span>至</span>
-                            <label>
-                              <span className="sr-only">{`高峰时段 ${index + 1} 结束`}</span>
-                              <input
-                                aria-label={`高峰时段 ${index + 1} 结束`}
-                                type="time"
-                                value={window.end}
-                                onChange={(event) => changePeakWindow(index, { end: event.target.value })}
-                              />
-                            </label>
-                            <button
-                              type="button"
-                              aria-label={`删除高峰时段 ${index + 1}`}
-                              disabled={draft.userConcurrencySchedule.peakWindows.length === 1}
-                              onClick={() => removePeakWindow(index)}
-                            >
-                              <Trash2 size={13} aria-hidden="true" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                      {draft.userConcurrencySchedule.peakWindows.length < 4 && (
-                        <button className="peak-window-add" type="button" onClick={addPeakWindow}>
-                          <Plus size={13} aria-hidden="true" />
-                          添加高峰时段
-                        </button>
-                      )}
-                      <label className="concurrency-limit">
-                        <span>并发上限</span>
-                        <input
-                          aria-label="高峰并发上限"
-                          type="number"
-                          min="1"
-                          max="100"
-                          step="1"
-                          value={draft.userConcurrencySchedule.peakConcurrency}
-                          onChange={(event) =>
-                            changeConcurrencySchedule({ peakConcurrency: Number(event.target.value) })
-                          }
-                        />
-                      </label>
-                      <label className="concurrency-limit">
-                        <span>RPM 上限</span>
-                        <input
-                          aria-label="高峰 RPM 上限"
-                          type="number"
-                          min="1"
-                          max="10000"
-                          step="1"
-                          value={draft.userConcurrencySchedule.peakRpm}
-                          onChange={(event) => changeConcurrencySchedule({ peakRpm: Number(event.target.value) })}
-                        />
-                      </label>
-                    </div>
-                  </article>
-                  <article>
-                    <Gauge size={16} aria-hidden="true" />
-                    <div>
-                      <span>闲时与假日</span>
-                      <strong>其他时间 · 周末 · 中国法定节假日</strong>
-                      <label className="concurrency-limit">
-                        <span>并发上限</span>
-                        <input
-                          aria-label="闲时并发上限"
-                          type="number"
-                          min="1"
-                          max="100"
-                          step="1"
-                          value={draft.userConcurrencySchedule.idleConcurrency}
-                          onChange={(event) =>
-                            changeConcurrencySchedule({ idleConcurrency: Number(event.target.value) })
-                          }
-                        />
-                      </label>
-                      <label className="concurrency-limit">
-                        <span>RPM 上限</span>
-                        <input
-                          aria-label="闲时 RPM 上限"
-                          type="number"
-                          min="1"
-                          max="10000"
-                          step="1"
-                          value={draft.userConcurrencySchedule.idleRpm}
-                          onChange={(event) => changeConcurrencySchedule({ idleRpm: Number(event.target.value) })}
-                        />
-                      </label>
-                    </div>
-                  </article>
+                </div>
+                <div className="audit-purge-all">
+                  <div>
+                    <strong>清空全部审计数据</strong>
+                    <span>永久删除全部完整提示词和图片；sub2api 原始风控表不会被修改。</span>
+                  </div>
+                  <Button
+                    variant="danger"
+                    disabled={purge.isPending}
+                    busy={purge.isPending && purge.variables?.scope === 'all'}
+                    onClick={confirmPurgeAll}
+                  >
+                    清空全部
+                  </Button>
                 </div>
               </div>
-              <label className="concurrency-policy__exemptions">
-                <span>
-                  <ShieldCheck size={15} aria-hidden="true" />
-                  豁免用户
-                </span>
-                <Select<UserOption, true>
-                  className="config-select"
-                  classNamePrefix="ops-select"
-                  value={selectedUserOptions(draft.userConcurrencySchedule.exemptUserIds, userOptions)}
-                  options={userOptions}
-                  onChange={(options: MultiValue<UserOption>) =>
-                    changeConcurrencySchedule({ exemptUserIds: options.map((option) => option.value) })
-                  }
-                  isLoading={settingsOptions.isLoading}
-                  isMulti
-                  isSearchable
-                  closeMenuOnSelect={false}
-                  menuPosition="fixed"
-                  menuPortalTarget={document.body}
-                  styles={portalStyles}
-                  placeholder="搜索邮箱或用户名"
-                  noOptionsMessage={() => '没有可选用户'}
-                  loadingMessage={() => '正在读取用户…'}
-                  aria-label="峰谷策略豁免用户"
-                />
-                <small>豁免用户始终使用闲时并发，RPM 不限。停用用户不会被写入。</small>
-              </label>
-            </div>
-          </section>
+              {purgeNotice && (
+                <div className="save-notice" role="status">
+                  {purgeNotice}
+                </div>
+              )}
+              {purge.error && (
+                <div className="form-error" role="alert">
+                  清理失败：{purge.error.message}
+                </div>
+              )}
+            </section>
 
-          <section
-            id="settings-panel-sync"
-            data-settings-panel="sync"
-            role="tabpanel"
-            aria-labelledby="settings-tab-sync"
-            hidden={activeTab !== 'sync'}
-            className="settings-grid"
-          >
-            <article className="settings-section compact-settings">
+            <section
+              id="settings-panel-accounts"
+              data-settings-panel="accounts"
+              role="tabpanel"
+              aria-labelledby="settings-tab-accounts"
+              hidden={activeTab !== 'accounts'}
+              className="settings-section"
+            >
               <header>
-                <h2>容量估算</h2>
+                <h2>受管 OpenAI 账号</h2>
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    setDraft((current) => ({
+                      ...current,
+                      accounts: [...current.accounts, emptyAccount(current.accounts.length + 1)],
+                    }))
+                  }
+                >
+                  添加账号
+                </Button>
               </header>
-              <label>
-                <span>运行间隔（秒）</span>
-                <input
-                  type="number"
-                  min="60"
-                  value={draft.capacitySync.intervalSeconds}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      capacitySync: { ...draft.capacitySync, intervalSeconds: Number(event.target.value) },
-                    })
-                  }
-                />
-              </label>
-              <label>
-                <span>最低可估算使用率（%）</span>
-                <input
-                  type="number"
-                  min="0.1"
-                  max="100"
-                  step="0.1"
-                  value={draft.capacitySync.minimumUsedPercent}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      capacitySync: { ...draft.capacitySync, minimumUsedPercent: Number(event.target.value) },
-                    })
-                  }
-                />
-              </label>
-              <label>
-                <span>最小写入变化（USD）</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={draft.capacitySync.minimumChangeUsd}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      capacitySync: { ...draft.capacitySync, minimumChangeUsd: Number(event.target.value) },
-                    })
-                  }
-                />
-              </label>
-            </article>
-            <article className="settings-section compact-settings">
+              <div className="account-settings-list">
+                {draft.accounts.map((account, index) => (
+                  <fieldset key={index} className="account-settings">
+                    <legend>账号 {String(index + 1).padStart(2, '0')}</legend>
+                    <label className="span-2">
+                      <span>显示名称</span>
+                      <GlassInput
+                        value={account.label}
+                        onChange={(event) => changeAccount(index, { label: event.target.value })}
+                        required
+                      />
+                    </label>
+                    <label className="span-2">
+                      <span>OpenAI 账号</span>
+                      <OpsSelect<AccountOption, false>
+                        className="config-select"
+                        value={selectedAccountOption(account.email, accountOptions)}
+                        options={accountOptions}
+                        onChange={(option: SingleValue<AccountOption>) =>
+                          option && changeAccount(index, { email: option.value })
+                        }
+                        isOptionDisabled={(option) =>
+                          (option.status !== 'active' && option.value !== account.email) ||
+                          draft.accounts.some(
+                            (candidate, candidateIndex) =>
+                              candidateIndex !== index && candidate.email.toLowerCase() === option.value.toLowerCase(),
+                          )
+                        }
+                        isLoading={settingsOptions.isLoading}
+                        isSearchable
+                        placeholder="搜索 OpenAI 账号或 ID"
+                        noOptionsMessage={() => '没有可用的 OpenAI 账号'}
+                        loadingMessage={() => '正在读取账号…'}
+                        aria-label={`账号 ${index + 1} 的 OpenAI 账号`}
+                      />
+                    </label>
+                    <label>
+                      <span>稳定标识</span>
+                      <GlassInput
+                        value={account.key}
+                        pattern="[a-z0-9-]+"
+                        onChange={(event) => changeAccount(index, { key: event.target.value })}
+                        required
+                      />
+                    </label>
+                    <label>
+                      <span>分配份数</span>
+                      <GlassInput
+                        type="number"
+                        min="1"
+                        max="100"
+                        value={account.shareCount}
+                        onChange={(event) => changeAccount(index, { shareCount: Number(event.target.value) })}
+                      />
+                    </label>
+                    <div className="span-2 reserve-field">
+                      <label htmlFor={`account-reserve-${index}`}><span>预留不分配</span></label>
+                      <div className="reserve-input">
+                        <GlassInput
+                          id={`account-reserve-${index}`}
+                          aria-label={`账号 ${index + 1} 的预留值`}
+                          type="number"
+                          min="0"
+                          max={account.reserveMode === 'percent' ? 100 : 1_000_000}
+                          step="0.01"
+                          value={account.reserveValue}
+                          onChange={(event) => changeAccount(index, { reserveValue: Number(event.target.value) })}
+                        />
+                        <ChoiceMenu<AccountConfig['reserveMode']>
+                          name={`账号 ${index + 1} 的预留单位`}
+                          className="reserve-unit"
+                          value={account.reserveMode}
+                          options={[{ value: 'usd', label: 'USD' }, { value: 'percent', label: '百分比' }]}
+                          onChange={reserveMode => changeAccount(index, {
+                            reserveMode,
+                            reserveValue: reserveMode === 'percent' ? Math.min(100, account.reserveValue) : account.reserveValue,
+                          })}
+                        />
+                      </div>
+                    </div>
+                    <label className="account-groups">
+                      <span>目标分组</span>
+                      <OpsSelect<GroupOption, true>
+                        className="config-select"
+                        value={selectedGroupOptions(account.targetGroupIds, groupOptions)}
+                        options={groupOptions.map((option) => ({
+                          ...option,
+                          isDisabled:
+                            draft.fixedGroupIds.includes(option.value) ||
+                            draft.accounts.some(
+                              (candidate, candidateIndex) =>
+                                candidateIndex !== index && candidate.targetGroupIds.includes(option.value),
+                            ),
+                        }))}
+                        onChange={(options: MultiValue<GroupOption>) =>
+                          changeAccount(index, { targetGroupIds: options.map((option) => option.value) })
+                        }
+                        isOptionDisabled={(option) => Boolean(option.isDisabled)}
+                        isLoading={settingsOptions.isLoading}
+                        isMulti
+                        isSearchable
+                        closeMenuOnSelect={false}
+                        placeholder="搜索并选择分组"
+                        noOptionsMessage={() => '没有可用分组'}
+                        loadingMessage={() => '正在读取分组…'}
+                        aria-label={`账号 ${index + 1} 的目标分组`}
+                      />
+                    </label>
+                    <label className="toggle-field span-2">
+                      <Switch data-no-swipe aria-label={`账号 ${index + 1} 的余量自动再均分`}
+                        checked={account.redistributionEnabled}
+                        onCheckedChange={(redistributionEnabled) => changeAccount(index, { redistributionEnabled })} />
+                      <span><strong>余量自动再均分</strong>
+                        <small>扣除预留、已用成本和成员未用额度后，按配置份数与有效订阅数中的较大值均分。用量未知时暂停追加。关闭后保留已发额度，新周期自动关闭。</small>
+                      </span>
+                    </label>
+                    <label className="toggle-field span-2">
+                      <Switch
+                        data-no-swipe
+                        aria-label={`账号 ${index + 1} 的自动化`}
+                        checked={account.enabled}
+                        onCheckedChange={(enabled) => changeAccount(index, { enabled })}
+                      />
+                      <span>
+                        <strong>启用自动化</strong>
+                        <small>禁用后保留历史状态，但不再查询或写入。</small>
+                      </span>
+                    </label>
+                    <Button
+                      variant="danger"
+                      className="account-delete"
+                      disabled={draft.accounts.length <= 1}
+                      onClick={() =>
+                        setDraft((current) => ({
+                          ...current,
+                          accounts: current.accounts.filter((_, accountIndex) => accountIndex !== index),
+                        }))
+                      }
+                    >
+                      删除
+                    </Button>
+                  </fieldset>
+                ))}
+              </div>
+            </section>
+
+            <section
+              id="settings-panel-concurrency"
+              data-settings-panel="concurrency"
+              role="tabpanel"
+              aria-labelledby="settings-tab-concurrency"
+              hidden={activeTab !== 'concurrency'}
+              className="settings-section concurrency-policy"
+            >
               <header>
-                <h2>周期重置</h2>
+                <h2>用户峰谷限流策略</h2>
+                <StatusPill tone={draft.userConcurrencySchedule.enabled ? 'healthy' : 'neutral'}>
+                  {draft.userConcurrencySchedule.enabled ? '策略已开启' : '策略已关闭'}
+                </StatusPill>
               </header>
-              <label>
-                <span>运行间隔（秒）</span>
-                <input
-                  type="number"
-                  min="30"
-                  value={draft.resetSync.intervalSeconds}
-                  onChange={(event) =>
-                    setDraft({
+              <div className="concurrency-policy__body">
+                <div className="concurrency-policy__control">
+                  <label className="toggle-field">
+                    <Switch
+                      data-no-swipe
+                      aria-label="启用自动峰谷策略"
+                      checked={draft.userConcurrencySchedule.enabled}
+                      onCheckedChange={(enabled) => changeConcurrencySchedule({ enabled })}
+                    />
+                    <span>
+                      <strong>启用自动峰谷策略</strong>
+                      <small>关闭并保存后，活跃用户会立即恢复为闲时的并发与 RPM 上限。</small>
+                    </span>
+                  </label>
+                  <label className="concurrency-policy__timezone">
+                    <span>
+                      策略时区
+                    </span>
+                    <OpsSelect<TimezoneOption, false>
+                      className="config-select"
+                      value={selectedTimezoneOption(draft.userConcurrencySchedule.timezone)}
+                      options={timezoneOptions}
+                      onChange={(option: SingleValue<TimezoneOption>) =>
+                        option && changeConcurrencySchedule({ timezone: option.value })
+                      }
+                      isSearchable
+                      aria-label="峰谷策略时区"
+                    />
+                  </label>
+                  <div className="concurrency-policy__rules">
+                    <article className="concurrency-policy__peak-rule">
+                      <div>
+                        <span>工作日高峰</span>
+                        <div className="peak-window-list">
+                          {draft.userConcurrencySchedule.peakWindows.map((window, index) => (
+                            <div className="peak-window" key={index}>
+                              <label>
+                                <span className="sr-only">{`高峰时段 ${index + 1} 开始`}</span>
+                                <GlassInput
+                                  aria-label={`高峰时段 ${index + 1} 开始`}
+                                  type="time"
+                                  value={window.start}
+                                  onChange={(event) => changePeakWindow(index, { start: event.target.value })}
+                                />
+                              </label>
+                              <span>至</span>
+                              <label>
+                                <span className="sr-only">{`高峰时段 ${index + 1} 结束`}</span>
+                                <GlassInput
+                                  aria-label={`高峰时段 ${index + 1} 结束`}
+                                  type="time"
+                                  value={window.end}
+                                  onChange={(event) => changePeakWindow(index, { end: event.target.value })}
+                                />
+                              </label>
+                              <Button
+                                variant="danger"
+                                aria-label={`删除高峰时段 ${index + 1}`}
+                                disabled={draft.userConcurrencySchedule.peakWindows.length === 1}
+                                onClick={() => removePeakWindow(index)}
+                              >
+                                删除
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                        {draft.userConcurrencySchedule.peakWindows.length < 4 && (
+                          <Button variant="quiet" className="peak-window-add" onClick={addPeakWindow}>
+                            添加高峰时段
+                          </Button>
+                        )}
+                        <label className="concurrency-limit">
+                          <span>并发上限</span>
+                          <GlassInput
+                            aria-label="高峰并发上限"
+                            type="number"
+                            min="1"
+                            max="100"
+                            step="1"
+                            value={draft.userConcurrencySchedule.peakConcurrency}
+                            onChange={(event) =>
+                              changeConcurrencySchedule({ peakConcurrency: Number(event.target.value) })
+                            }
+                          />
+                        </label>
+                        <label className="concurrency-limit">
+                          <span>RPM 上限</span>
+                          <GlassInput
+                            aria-label="高峰 RPM 上限"
+                            type="number"
+                            min="1"
+                            max="10000"
+                            step="1"
+                            value={draft.userConcurrencySchedule.peakRpm}
+                            onChange={(event) => changeConcurrencySchedule({ peakRpm: Number(event.target.value) })}
+                          />
+                        </label>
+                      </div>
+                    </article>
+                    <article>
+                      <div>
+                        <span>闲时与假日</span>
+                        <strong>其他时间 · 周末 · 中国法定节假日</strong>
+                        <label className="concurrency-limit">
+                          <span>并发上限</span>
+                          <GlassInput
+                            aria-label="闲时并发上限"
+                            type="number"
+                            min="1"
+                            max="100"
+                            step="1"
+                            value={draft.userConcurrencySchedule.idleConcurrency}
+                            onChange={(event) =>
+                              changeConcurrencySchedule({ idleConcurrency: Number(event.target.value) })
+                            }
+                          />
+                        </label>
+                        <label className="concurrency-limit">
+                          <span>RPM 上限</span>
+                          <GlassInput
+                            aria-label="闲时 RPM 上限"
+                            type="number"
+                            min="1"
+                            max="10000"
+                            step="1"
+                            value={draft.userConcurrencySchedule.idleRpm}
+                            onChange={(event) => changeConcurrencySchedule({ idleRpm: Number(event.target.value) })}
+                          />
+                        </label>
+                      </div>
+                    </article>
+                  </div>
+                </div>
+                <label className="concurrency-policy__exemptions">
+                  <span>
+                    豁免用户
+                  </span>
+                  <OpsSelect<UserOption, true>
+                    className="config-select"
+                    value={selectedUserOptions(draft.userConcurrencySchedule.exemptUserIds, userOptions)}
+                    options={userOptions}
+                    onChange={(options: MultiValue<UserOption>) =>
+                      changeConcurrencySchedule({ exemptUserIds: options.map((option) => option.value) })
+                    }
+                    isLoading={settingsOptions.isLoading}
+                    isMulti
+                    isSearchable
+                    closeMenuOnSelect={false}
+                    placeholder="搜索邮箱或用户名"
+                    noOptionsMessage={() => '没有可选用户'}
+                    loadingMessage={() => '正在读取用户…'}
+                    aria-label="峰谷策略豁免用户"
+                  />
+                  <small>豁免用户始终使用闲时并发，RPM 不限。停用用户不会被写入。</small>
+                </label>
+              </div>
+            </section>
+
+            <section
+              id="settings-panel-sync"
+              data-settings-panel="sync"
+              role="tabpanel"
+              aria-labelledby="settings-tab-sync"
+              hidden={activeTab !== 'sync'}
+              className="settings-grid"
+            >
+              <article className="settings-section compact-settings">
+                <header>
+                  <h2>容量估算</h2>
+                </header>
+                <label>
+                  <span>运行间隔（秒）</span>
+                  <GlassInput
+                    type="number"
+                    min="60"
+                    value={draft.capacitySync.intervalSeconds}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        capacitySync: { ...draft.capacitySync, intervalSeconds: Number(event.target.value) },
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  <span>最低可估算使用率（%）</span>
+                  <GlassInput
+                    type="number"
+                    min="0.1"
+                    max="100"
+                    step="0.1"
+                    value={draft.capacitySync.minimumUsedPercent}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        capacitySync: { ...draft.capacitySync, minimumUsedPercent: Number(event.target.value) },
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  <span>最小写入变化（USD）</span>
+                  <GlassInput
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={draft.capacitySync.minimumChangeUsd}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        capacitySync: { ...draft.capacitySync, minimumChangeUsd: Number(event.target.value) },
+                      })
+                    }
+                  />
+                </label>
+              </article>
+              <article className="settings-section compact-settings">
+                <header>
+                  <h2>周期重置</h2>
+                </header>
+                <label>
+                  <span>运行间隔（秒）</span>
+                  <GlassInput
+                    type="number"
+                    min="30"
+                    value={draft.resetSync.intervalSeconds}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        resetSync: { ...draft.resetSync, intervalSeconds: Number(event.target.value) },
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  <span>reset_at 容差（秒）</span>
+                  <GlassInput
+                    type="number"
+                    min="0"
+                    value={draft.resetSync.resetAtToleranceSeconds}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        resetSync: { ...draft.resetSync, resetAtToleranceSeconds: Number(event.target.value) },
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  <span>用量下降容差（%）</span>
+                  <GlassInput
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={draft.resetSync.usageDropTolerancePercent}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        resetSync: { ...draft.resetSync, usageDropTolerancePercent: Number(event.target.value) },
+                      })
+                    }
+                  />
+                </label>
+                <label className="toggle-field">
+                  <Switch
+                    data-no-swipe
+                    aria-label="临期自动使用重置卡"
+                    checked={draft.resetSync.autoUseResetCredit}
+                    onCheckedChange={(autoUseResetCredit) => setDraft({
                       ...draft,
-                      resetSync: { ...draft.resetSync, intervalSeconds: Number(event.target.value) },
-                    })
-                  }
-                />
-              </label>
-              <label>
-                <span>reset_at 容差（秒）</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={draft.resetSync.resetAtToleranceSeconds}
-                  onChange={(event) =>
-                    setDraft({
+                      resetSync: {
+                        ...draft.resetSync,
+                        autoUseResetCredit,
+                        resetCreditLeadMinutes: Number.isSafeInteger(draft.resetSync.resetCreditLeadMinutes)
+                          && draft.resetSync.resetCreditLeadMinutes > 0
+                          ? draft.resetSync.resetCreditLeadMinutes
+                          : savedConfig.resetSync.resetCreditLeadMinutes,
+                      },
+                    })}
+                  />
+                  <span><strong>临期自动使用重置卡</strong><small>任一卡临期时用一张，由上游选卡。</small></span>
+                </label>
+                <label>
+                  <span>提前使用（分钟）</span>
+                  <GlassInput
+                    type="number"
+                    min="1"
+                    step="1"
+                    required
+                    disabled={!draft.resetSync.autoUseResetCredit}
+                    value={draft.resetSync.resetCreditLeadMinutes || ''}
+                    onChange={(event) => setDraft({
                       ...draft,
-                      resetSync: { ...draft.resetSync, resetAtToleranceSeconds: Number(event.target.value) },
-                    })
-                  }
-                />
-              </label>
-              <label>
-                <span>用量下降容差（%）</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.1"
-                  value={draft.resetSync.usageDropTolerancePercent}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      resetSync: { ...draft.resetSync, usageDropTolerancePercent: Number(event.target.value) },
-                    })
-                  }
-                />
-              </label>
-            </article>
-            <article className="settings-section compact-settings">
-              <header>
-                <h2>固定排除</h2>
-              </header>
-              <label>
-                <span>不写入的分组</span>
-                <Select<GroupOption, true>
-                  className="config-select"
-                  classNamePrefix="ops-select"
-                  value={selectedGroupOptions(draft.fixedGroupIds, groupOptions)}
-                  options={groupOptions.map((option) => ({
-                    ...option,
-                    isDisabled: assignedGroupIds.has(option.value),
-                  }))}
-                  onChange={(options: MultiValue<GroupOption>) =>
-                    setDraft({ ...draft, fixedGroupIds: options.map((option) => option.value) })
-                  }
-                  isOptionDisabled={(option) => Boolean(option.isDisabled)}
-                  isLoading={settingsOptions.isLoading}
-                  isMulti
-                  isSearchable
-                  closeMenuOnSelect={false}
-                  menuPosition="fixed"
-                  menuPortalTarget={document.body}
-                  styles={portalStyles}
-                  placeholder="搜索并选择排除分组"
-                  noOptionsMessage={() => '没有可用分组'}
-                  loadingMessage={() => '正在读取分组…'}
-                  aria-label="不写入的分组"
-                />
-              </label>
-              <label>
-                <span>请求超时（秒）</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="120"
-                  value={draft.resetSync.requestTimeoutSeconds}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      resetSync: { ...draft.resetSync, requestTimeoutSeconds: Number(event.target.value) },
-                    })
-                  }
-                />
-              </label>
-              <p className="settings-note">排除只阻止分组周限被写入；账号上已产生的流量仍用于估算整个周期的容量。</p>
-            </article>
-          </section>
-        </fieldset>
-      </form>
-      {requestsVisited && <div hidden={activeTab !== 'requests'} role="tabpanel" id="settings-panel-requests" aria-labelledby="settings-tab-requests"><RequestLimitsPanel users={settingsOptions.data?.users ?? []} /></div>}
-      {dirty && (
-        <div className="settings-draft-bar">
-          <span>更改将在保存后生效</span>
-          <Button
-            variant="quiet"
-            disabled={save.isPending}
-            onClick={() => {
-              setDraft(structuredClone(savedConfig))
-              save.reset()
+                      resetSync: { ...draft.resetSync, resetCreditLeadMinutes: Number(event.target.value) },
+                    })}
+                  />
+                </label>
+              </article>
+              <article className="settings-section compact-settings">
+                <header>
+                  <h2>固定排除</h2>
+                </header>
+                <label>
+                  <span>不写入的分组</span>
+                  <OpsSelect<GroupOption, true>
+                    className="config-select"
+                    value={selectedGroupOptions(draft.fixedGroupIds, groupOptions)}
+                    options={groupOptions.map((option) => ({
+                      ...option,
+                      isDisabled: assignedGroupIds.has(option.value),
+                    }))}
+                    onChange={(options: MultiValue<GroupOption>) =>
+                      setDraft({ ...draft, fixedGroupIds: options.map((option) => option.value) })
+                    }
+                    isOptionDisabled={(option) => Boolean(option.isDisabled)}
+                    isLoading={settingsOptions.isLoading}
+                    isMulti
+                    isSearchable
+                    closeMenuOnSelect={false}
+                    placeholder="搜索并选择排除分组"
+                    noOptionsMessage={() => '没有可用分组'}
+                    loadingMessage={() => '正在读取分组…'}
+                    aria-label="不写入的分组"
+                  />
+                </label>
+                <label>
+                  <span>请求超时（秒）</span>
+                  <GlassInput
+                    type="number"
+                    min="1"
+                    max="120"
+                    value={draft.resetSync.requestTimeoutSeconds}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        resetSync: { ...draft.resetSync, requestTimeoutSeconds: Number(event.target.value) },
+                      })
+                    }
+                  />
+                </label>
+                <p className="settings-note">排除分组后，周限不再写入，已有流量仍计入周期容量估算。</p>
+              </article>
+            </section>
+          </fieldset>
+        </form>
+        {requestsVisited && <div hidden={activeTab !== 'requests'} role="tabpanel" id="settings-panel-requests" aria-labelledby="settings-tab-requests"><RequestLimitsPanel active={activeTab === 'requests'} users={settingsOptions.data?.users ?? []} /></div>}
+        {purgeTarget && (
+          <ConfirmDialog
+            title={purgeTarget === 'all' ? '清空全部审计数据' : '按日期清理审计数据'}
+            message={
+              purgeTarget === 'all'
+                ? '全部完整提示词和图片将被永久删除，无法恢复。Sub2API 原始风控表不会被修改。'
+                : `永久删除 ${dateTime(purgeBeforeIso)} 之前的全部审计记录和图片。此操作无法恢复。`
+            }
+            confirmLabel="确认删除"
+            {...(purgeTarget === 'all' ? { confirmation: '清空全部' } : {})}
+            busy={purge.isPending}
+            {...(purge.error ? { error: purge.error.message } : {})}
+            onClose={() => setPurgeTarget(null)}
+            onConfirm={() => {
+              if (purge.isPending) return
+              setPurgeNotice(null)
+              purge.mutate(purgeTarget === 'all' ? { scope: 'all' } : { scope: 'before', before: purgeBeforeIso })
             }}
-          >
-            撤销更改
-          </Button>
-        </div>
-      )}
-      {purgeTarget && (
-        <ConfirmDialog
-          title={purgeTarget === 'all' ? '清空全部审计数据' : '按日期清理审计数据'}
-          message={
-            purgeTarget === 'all'
-              ? '全部完整提示词和图片将被永久删除，无法恢复。Sub2API 原始风控表不会被修改。'
-              : `永久删除 ${dateTime(purgeBeforeIso)} 之前的全部审计记录和图片。此操作无法恢复。`
-          }
-          confirmLabel="确认删除"
-          {...(purgeTarget === 'all' ? { confirmation: '清空全部' } : {})}
-          busy={purge.isPending}
-          {...(purge.error ? { error: purge.error.message } : {})}
-          onClose={() => setPurgeTarget(null)}
-          onConfirm={() => {
-            if (purge.isPending) return
-            setPurgeNotice(null)
-            purge.mutate(purgeTarget === 'all' ? { scope: 'all' } : { scope: 'before', before: purgeBeforeIso })
-          }}
-        />
-      )}
+          />
+        )}
+      </div>
     </>
   )
 }

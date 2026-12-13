@@ -131,7 +131,8 @@ export async function createWsAuditRelay(config: WsRelayConfig, logger: WsAuditL
       const outboxUsage = await outbox.usage()
       response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       response.end(JSON.stringify({
-        status: 'ok',
+        status: outboxUsage.warning || delivery.stats.retrying ? 'degraded' : 'ok',
+        delivery: delivery.stats,
         activeConnections,
         pendingBytes,
         activeLargeRequests: guard.gate.active,

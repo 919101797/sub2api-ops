@@ -1,168 +1,114 @@
 import { act, cleanup, render } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import Ferrofluid from './open-source/Ferrofluid'
-import LightTunnel from './open-source/LightTunnel'
-import { ReactBitsScene } from './ReactBitsScene'
-import { createSceneInteraction, SCENE_TOGGLE_EVENT } from './scenes/sceneInteraction'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { AppearanceProvider, useAppearance, type VisualStyle } from './Appearance'
+import { VisualHero } from './VisualHero'
+import { SCENE_TOGGLE_EVENT } from './scenes/sceneInteraction'
 
-vi.mock('ogl', () => ({
-  Renderer: class {
-    dpr = 1
-    gl = {
-      canvas: document.createElement('canvas'),
-      drawingBufferWidth: 800,
-      drawingBufferHeight: 600,
-      clearColor: vi.fn(),
-      getExtension: () => ({ loseContext: vi.fn() }),
-    }
-    setSize(width: number, height: number) {
-      this.gl.canvas.width = width
-      this.gl.canvas.height = height
-    }
-    render() {}
-  },
-  Program: class {
-    uniforms: object
-    constructor(_gl: unknown, options: { uniforms: object }) {
-      this.uniforms = options.uniforms
-    }
-    remove() {}
-  },
-  Triangle: class {
-    remove() {}
-  },
-  Mesh: class {
-    remove() {}
-  },
+vi.mock('./scenes/cosmicTextures', async (load) => ({
+  ...await load<typeof import('./scenes/cosmicTextures')>(),
+  prepareCosmicTextures: vi.fn(async () => []),
 }))
-let hidden = false
-let sequence = 0
-let frames: Map<number, FrameRequestCallback>
+const draw = vi.hoisted(() => vi.fn())
+vi.mock('./scenes/legends', () => ({ legendScenes: { kunpeng: draw, kuafu: draw, qixi: draw } }))
+let time = 1000, id = 0
+const frames = new Map<number, FrameRequestCallback>()
+const image = vi.fn()
+const mask = vi.fn()
+const advance = (count: number, hz = 60) => act(() => {
+  for (let i = 0; i < count; i++) {
+    time += 1000 / hz
+    const callbacks = [...frames.values()]
+    frames.clear()
+    callbacks.forEach((callback) => callback(time))
+  }
+})
+function Switch() {
+  const { setTheme, setStyle } = useAppearance()
+  return <><button onClick={() => setTheme('light')}>明亮</button><button onClick={() => setStyle('qixi')}>鹊桥</button></>
+}
+function scene(style: VisualStyle) {
+  return render(<AppearanceProvider initialPreference={{ theme: 'dark', style }}>
+    <VisualHero /><Switch />
+  </AppearanceProvider>)
+}
 beforeEach(() => {
-  hidden = false
-  sequence = 0
-  frames = new Map()
-  vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden)
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
-    const id = ++sequence
-    frames.set(id, callback)
-    return id
-  })
-  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id))
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  )
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      constructor(private callback: (entries: Array<{ isIntersecting: boolean }>) => void) {}
-      observe() {
-        this.callback([{ isIntersecting: true }])
-      }
-      disconnect() {}
-    },
-  )
+  time = 1000
+  frames.clear()
+  vi.clearAllMocks()
+  vi.spyOn(performance, 'now').mockImplementation(() => time)
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.set(++id, callback); return id })
+  vi.stubGlobal('cancelAnimationFrame', (key: number) => frames.delete(key))
+  vi.stubGlobal('CanvasRenderingContext2D', class {})
+  const ctx = { setTransform() {}, save() {}, restore() {}, clearRect() {}, fillRect: mask, drawImage: image }
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 2560, height: 1440 } as DOMRect)
 })
-afterEach(() => {
-  cleanup()
-  vi.restoreAllMocks()
-  vi.unstubAllGlobals()
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+it.each(['kunpeng', 'kuafu', 'qixi'] as const)('场景-008-18/27/92：%s 单循环响应每帧、隐藏停帧、明暗切换保留进度', async (style) => {
+  const view = scene(style)
+  await act(async () => {})
+  const hero = view.container.querySelector<HTMLElement>('.visual-hero')!
+  const canvas = hero.querySelector('canvas')!
+  expect(canvas.width * canvas.height).toBeLessThanOrEqual(2_400_000)
+  expect(frames.size).toBe(0)
+  draw.mockClear()
+  act(() => window.dispatchEvent(new CustomEvent(SCENE_TOGGLE_EVENT)))
+  expect(frames.size).toBe(1)
+  advance(90)
+  expect(draw).toHaveBeenCalledTimes(90)
+  const progress = Number(hero.dataset.sceneProgress)
+  expect(progress).toBeGreaterThan(0.1)
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  act(() => document.dispatchEvent(new Event('visibilitychange')))
+  expect(frames.size).toBe(0)
+  time += 60_000
+  visibility.mockReturnValue('visible')
+  act(() => document.dispatchEvent(new Event('visibilitychange')))
+  expect(frames.size).toBe(1)
+  advance(1)
+  expect(Number(hero.dataset.sceneProgress) - progress).toBeLessThan(0.006)
+  await act(async () => view.getByText('明亮').click())
+  expect(Number(hero.dataset.sceneProgress)).toBeCloseTo(progress, 1)
+  advance(750)
+  expect(hero.dataset.sceneProgress).toBe('1.000')
+  expect(frames.size).toBe(0)
+  act(() => window.dispatchEvent(new CustomEvent(SCENE_TOGGLE_EVENT)))
+  advance(750)
+  expect(hero.dataset.sceneProgress).toBe('0.000')
+  expect(frames.size).toBe(0)
+  view.unmount()
+  expect(document.documentElement.style.getPropertyValue('--cosmic-light')).toBe('')
 })
-describe('实时场景生命周期', () => {
-  it.each(['ferrofluid', 'lighttunnel'] as const)('场景-008-26/27/31：%s 交互唤醒一条循环、落稳停帧、模式切换保留进度', (style) => {
-    const interaction = createSceneInteraction(style, false)
-    const host = document.createElement('div')
-    vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 1600, height: 1000 } as DOMRect)
-    const disconnect = interaction.connect(host)
-    let time = performance.now()
-    const advance = (count = 200) => act(() => {
-      for (let i = 0; i < count; i++) {
-        time += 40
-        const pending = [...frames.values()]
-        frames.clear()
-        pending.forEach(callback => callback(time))
-      }
-    })
-    const view = render(<ReactBitsScene style={style} theme="dark" interaction={interaction} />)
-    expect(frames.size).toBe(0)
-    act(() => window.dispatchEvent(new CustomEvent(SCENE_TOGGLE_EVENT)))
-    expect(frames.size).toBe(1)
-    advance(10)
-    const progress = Number(host.dataset.sceneProgress)
-    expect(progress).toBeGreaterThan(0)
-    expect(progress).toBeLessThan(1)
-    act(() => { hidden = true; document.dispatchEvent(new Event('visibilitychange')) })
-    expect(frames.size).toBe(0)
-    time += 60_000
-    act(() => {
-      hidden = false
-      document.dispatchEvent(new Event('visibilitychange'))
-      document.dispatchEvent(new Event('visibilitychange'))
-    })
-    expect(frames.size).toBe(1)
-    advance(1)
-    expect(Number(host.dataset.sceneProgress) - progress).toBeLessThan(0.03)
-    advance()
-    expect(host.dataset.sceneProgress).toBe('1.000')
-    expect(frames.size).toBe(0)
-    view.rerender(<ReactBitsScene style={style} theme="light" interaction={interaction} />)
-    expect(host.dataset.sceneProgress).toBe('1.000')
-    expect(frames.size).toBe(0)
-    expect(view.container.querySelectorAll('canvas')).toHaveLength(1)
-    act(() => window.dispatchEvent(new CustomEvent(SCENE_TOGGLE_EVENT)))
-    advance()
-    expect(host.dataset.sceneProgress).toBe('0.000')
-    expect(frames.size).toBe(0)
-    view.unmount()
-    disconnect()
-    expect(document.documentElement.style.getPropertyValue('--scene-engagement')).toBe('')
-  })
-  it.each([
-    ['磁流', Ferrofluid],
-    ['光隧', LightTunnel],
-  ] as const)('场景-008-18：%s 在后台停止，恢复时只有一个动画循环', (_name, Component) => {
-    const view = render(<Component maxPixelCount={1_600_000} />)
-    expect(frames.size).toBe(1)
-    act(() => {
-      hidden = true
-      document.dispatchEvent(new Event('visibilitychange'))
-    })
-    expect(frames.size).toBe(0)
-    act(() => {
-      hidden = false
-      document.dispatchEvent(new Event('visibilitychange'))
-      document.dispatchEvent(new Event('visibilitychange'))
-    })
-    expect(frames.size).toBe(1)
-    view.unmount()
-    expect(frames.size).toBe(0)
-  })
-  it('场景-008-19：动态开启减少动画后保留静态画面，再关闭时恢复绘制', () => {
-    let reduced = false
-    const listeners = new Set<() => void>()
-    vi.stubGlobal('matchMedia', () => ({
-      get matches() {
-        return reduced
-      },
-      addEventListener: (_event: string, callback: () => void) => listeners.add(callback),
-      removeEventListener: (_event: string, callback: () => void) => listeners.delete(callback),
-    }))
-    const view = render(<ReactBitsScene style="ferrofluid" theme="dark" />)
-    expect(frames.size).toBe(1)
-    act(() => {
-      reduced = true
-      listeners.forEach((callback) => callback())
-    })
-    expect(frames.size).toBe(0)
-    expect(view.container.querySelectorAll('canvas')).toHaveLength(1)
-    act(() => {
-      reduced = false
-      listeners.forEach((callback) => callback())
-    })
-    expect(frames.size).toBe(1)
-  })
+it('场景-008-92：换景只使用上一帧交接。交接后即使指针不动也不继续绘制', async () => {
+  const view = scene('kuafu')
+  await act(async () => {})
+  const before = view.container.querySelector('canvas')
+  await act(async () => view.getByText('鹊桥').click())
+  expect(view.container.querySelectorAll('canvas')).toHaveLength(1)
+  expect(frames.size).toBe(1)
+  advance(10)
+  expect(mask).toHaveBeenCalled()
+  expect(image.mock.calls.some(([source]) => source === before)).toBe(true)
+  advance(40)
+  expect(frames.size).toBe(0)
+})
+it('场景-008-19/92：减少动态时直接显示完成构图，切换不补间', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduced-motion'), addEventListener() {}, removeEventListener() {} }))
+  const view = scene('kunpeng')
+  await act(async () => view.getByText('鹊桥').click())
+  expect(view.container.querySelector<HTMLElement>('.visual-hero')?.dataset.sceneProgress).toBe('1.000')
+  expect(frames.size).toBe(0)
+  expect(image).not.toHaveBeenCalled()
+})
+
+it.each([60, 120, 144])('场景-008-92：%d Hz 下不积累舍入误差，动画按实际经过的时间前进', async (hz) => {
+  const view = scene('kunpeng')
+  await act(async () => {})
+  draw.mockClear()
+  act(() => window.dispatchEvent(new CustomEvent(SCENE_TOGGLE_EVENT)))
+  advance(hz * 2, hz)
+  expect(draw).toHaveBeenCalledTimes(120)
+  const progress = Number(view.container.querySelector<HTMLElement>('.visual-hero')!.dataset.sceneProgress)
+  expect(progress).toBeCloseTo(0.22, 2)
 })

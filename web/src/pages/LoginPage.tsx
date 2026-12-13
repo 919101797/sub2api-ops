@@ -2,15 +2,15 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile'
 import { SiGithub, SiGoogle } from '@icons-pack/react-simple-icons'
-import { ArrowRight, LoaderCircle, LockKeyhole } from 'lucide-react'
+import { GlassLayer, GlassToolbar } from '@liquid-glass/react'
+import { LoaderCircle } from 'lucide-react'
 
 import type { LoginResponse, OAuthTokenInput, SessionUser } from '@shared/contracts'
 import { api } from '@/lib/api'
 import { beginOAuth, consumeOAuthCallback } from '@/lib/oauth'
-import { AppearanceControl, useAppearance } from '@/components/Appearance'
-import { VisualHero } from '@/components/VisualHero'
+import { AppearanceControl, SceneBackdrop, useAppearance } from '@/components/Appearance'
 import { BrandMark } from '@/components/BrandMark'
-import { Button } from '@/components/ui'
+import { Button, GlassInput } from '@/components/ui'
 
 export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: SessionUser) => void }) {
   const { resolvedTheme } = useAppearance()
@@ -52,6 +52,7 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: Session
   })
 
   useEffect(() => {
+    document.title = '登录控制台 · Sub2API'
     if (oauthHandled.current) return
     oauthHandled.current = true
     const callback = consumeOAuthCallback()
@@ -87,67 +88,35 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: Session
 
   return (
     <main className="login-layout">
-      <VisualHero />
-      <section className="login-context" aria-label="产品介绍">
-        <div className="login-context__top">
-          <div className="brand-lockup brand-lockup--large">
-            <BrandMark />
-            <div>
-              <strong>Sub2API</strong>
-              <span>运维工作空间</span>
-            </div>
-          </div>
-          <div className="login-context__actions">
-            <AppearanceControl placement="login" compact />
-          </div>
+      <SceneBackdrop />
+      <header className="login-masthead">
+        <div className="brand-lockup">
+          <BrandMark />
+          <strong>
+            Sub2API <span className="brand-suffix">Ops</span>
+          </strong>
         </div>
-        <div className="login-context__statement">
-          <h1>
-            让每次运行，
-            <br />
-            <em>都有引力。</em>
-          </h1>
-          <div className="login-capabilities">
-            <span>周期与容量</span>
-            <span>用量与审计</span>
-            <span>自动化策略</span>
-          </div>
-          <div className="login-diagram" aria-hidden="true">
-            <div className="login-diagram__core">
-              <BrandMark />
-            </div>
-            <div className="login-diagram__line" />
-            <div className="login-diagram__nodes">
-              <span />
-              <span />
-              <span />
-            </div>
-          </div>
-        </div>
-        <footer className="login-context__footer">
-          <span>Sub2API 运维控制台</span>
-          <span>管理员安全访问</span>
-        </footer>
-      </section>
+        <GlassToolbar className="login-tools">
+          <AppearanceControl />
+        </GlassToolbar>
+      </header>
       <section className="login-panel">
         <div className="login-card">
-          <div className="login-card__icon">
-            <LockKeyhole size={20} aria-hidden="true" />
-          </div>
+          <GlassLayer edge />
           {oauthCallbackActive ? (
             <>
               <div className="login-card__heading">
-                <h2>正在确认管理员身份</h2>
+                <h1>正在确认管理员身份</h1>
               </div>
               <div className="oauth-progress" role="status">
                 <LoaderCircle className="spin" size={20} aria-hidden="true" />
-                <span>建立加密运维会话</span>
+                <span>正在登录</span>
               </div>
             </>
           ) : !challenge ? (
             <>
               <div className="login-card__heading">
-                <h2>登录控制台</h2>
+                <h1>登录控制台</h1>
               </div>
               {(config.data?.githubOAuthEnabled || config.data?.googleOAuthEnabled) && (
                 <div className="oauth-section">
@@ -176,14 +145,14 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: Session
                     )}
                   </div>
                   <div className="auth-divider">
-                    <span>或使用管理员账密</span>
+                    <span>或使用邮箱和密码</span>
                   </div>
                 </div>
               )}
               <form onSubmit={submitLogin} className="auth-form">
                 <label>
                   <span>管理员邮箱</span>
-                  <input
+                  <GlassInput
                     name="email"
                     type="email"
                     autoComplete="username"
@@ -194,7 +163,7 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: Session
                 </label>
                 <label>
                   <span>密码</span>
-                  <input
+                  <GlassInput
                     name="password"
                     type="password"
                     autoComplete="current-password"
@@ -221,20 +190,20 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: Session
                   disabled={config.data?.turnstileEnabled && !turnstileToken}
                   type="submit"
                 >
-                  继续登录 <ArrowRight size={16} aria-hidden="true" />
+                  继续登录
                 </Button>
               </form>
             </>
           ) : (
             <>
               <div className="login-card__heading">
-                <h2>确认是你本人</h2>
+                <h1>两步验证</h1>
                 <p>请输入 {challenge.maskedEmail} 对应验证器生成的 6 位代码。</p>
               </div>
               <form onSubmit={submitTwoFactor} className="auth-form">
                 <label>
                   <span>验证代码</span>
-                  <input
+                  <GlassInput
                     className="totp-input"
                     name="totp"
                     inputMode="numeric"
@@ -252,7 +221,7 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: Session
                   </p>
                 )}
                 <Button busy={verify.isPending} type="submit">
-                  完成验证 <ArrowRight size={16} aria-hidden="true" />
+                  完成验证
                 </Button>
                 <Button
                   variant="quiet"
@@ -268,7 +237,6 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: Session
             </>
           )}
         </div>
-        <p className="login-footnote">登录会话默认保持 12 小时，OAuth 凭据只在回调时一次性交换，不写入浏览器存储。</p>
       </section>
     </main>
   )

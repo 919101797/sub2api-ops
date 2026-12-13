@@ -39,6 +39,18 @@ export function moonFrame(progress: number, w: number, h: number) {
     },
   }
 }
+// 近月时直径可达视口宽度的 12 倍。仅将可见矩形映回原纹理，球面投影保持不变。
+export function visibleMoon({ x, y, radius }: MoonFrame['moon'], w: number, h: number) {
+  const left = Math.max(0, x - radius), top = Math.max(0, y - radius)
+  return {
+    left, top,
+    width: Math.min(w, x + radius) - left,
+    height: Math.min(h, y + radius) - top,
+    u: (left - (x - radius)) / (2 * radius),
+    v: (top - (y - radius)) / (2 * radius),
+  }
+}
+
 export function lunarHorizon(moon: { x: number, y: number, radius: number }, x: number) {
   const distance = x - moon.x
   return Math.abs(distance) < moon.radius ? moon.y - Math.sqrt(moon.radius ** 2 - distance ** 2) : Infinity

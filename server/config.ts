@@ -1,10 +1,12 @@
-import { readFile, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
-import { mkdir } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
+import { writeAtomicJson } from './atomic-json.js'
 
 import { z } from 'zod'
 
 import type { ServiceConfig } from '../shared/contracts.js'
+
+const autoUseResetCredit = z.boolean().default(true)
+const resetCreditLeadMinutes = z.number().int().positive('提前使用时间必须为正整数分钟').default(30)
 
 const accountSchema = z.object({
   key: z.string().trim().min(2).max(80).regex(/^[a-z0-9-]+$/),
@@ -117,6 +119,8 @@ export const rawConfigSchema = z
       request_timeout_seconds: z.number().int().min(1).max(120),
       reset_at_tolerance_seconds: z.number().int().min(0).max(3_600),
       usage_drop_tolerance_percent: z.number().min(0).max(100),
+      auto_use_reset_credit: autoUseResetCredit,
+      reset_credit_lead_minutes: resetCreditLeadMinutes,
     }),
     capacity_sync: z.object({
       interval_seconds: z.number().int().min(60).max(86_400),
@@ -179,6 +183,8 @@ const serviceConfigSchema = z.object({
     requestTimeoutSeconds: z.number().int().min(1).max(120),
     resetAtToleranceSeconds: z.number().int().min(0).max(3_600),
     usageDropTolerancePercent: z.number().min(0).max(100),
+    autoUseResetCredit,
+    resetCreditLeadMinutes,
   }),
   capacitySync: z.object({
     intervalSeconds: z.number().int().min(60).max(86_400),
@@ -219,6 +225,8 @@ export function fromRawConfig(raw: RawConfig): ServiceConfig {
       requestTimeoutSeconds: raw.reset_sync.request_timeout_seconds,
       resetAtToleranceSeconds: raw.reset_sync.reset_at_tolerance_seconds,
       usageDropTolerancePercent: raw.reset_sync.usage_drop_tolerance_percent,
+      autoUseResetCredit: raw.reset_sync.auto_use_reset_credit,
+      resetCreditLeadMinutes: raw.reset_sync.reset_credit_lead_minutes,
     },
     capacitySync: {
       intervalSeconds: raw.capacity_sync.interval_seconds,
@@ -263,6 +271,8 @@ export function toRawConfig(config: ServiceConfig): RawConfig {
       request_timeout_seconds: config.resetSync.requestTimeoutSeconds,
       reset_at_tolerance_seconds: config.resetSync.resetAtToleranceSeconds,
       usage_drop_tolerance_percent: config.resetSync.usageDropTolerancePercent,
+      auto_use_reset_credit: config.resetSync.autoUseResetCredit,
+      reset_credit_lead_minutes: config.resetSync.resetCreditLeadMinutes,
     },
     capacity_sync: {
       interval_seconds: config.capacitySync.intervalSeconds,
@@ -299,48 +309,7 @@ export function toRawConfig(config: ServiceConfig): RawConfig {
 }
 
 export function parseServiceConfig(input: unknown): ServiceConfig {
-  const candidate = serviceConfigSchema.parse(input)
-  return fromRawConfig(rawConfigSchema.parse({
-    version: candidate.version,
-    fixed_group_ids: candidate.fixedGroupIds,
-    reset_sync: {
-      interval_seconds: candidate.resetSync.intervalSeconds,
-      request_timeout_seconds: candidate.resetSync.requestTimeoutSeconds,
-      reset_at_tolerance_seconds: candidate.resetSync.resetAtToleranceSeconds,
-      usage_drop_tolerance_percent: candidate.resetSync.usageDropTolerancePercent,
-    },
-    capacity_sync: {
-      interval_seconds: candidate.capacitySync.intervalSeconds,
-      minimum_used_percent: candidate.capacitySync.minimumUsedPercent,
-      minimum_change_usd: candidate.capacitySync.minimumChangeUsd,
-    },
-    prompt_audit: {
-      max_request_body_mib: candidate.promptAudit.maxRequestBodyMiB,
-      normal_retention_days: candidate.promptAudit.normalRetentionDays,
-      risk_retention_days: candidate.promptAudit.riskRetentionDays,
-    },
-    user_concurrency_schedule: {
-      enabled: candidate.userConcurrencySchedule.enabled,
-      timezone: candidate.userConcurrencySchedule.timezone,
-      peak_windows: candidate.userConcurrencySchedule.peakWindows,
-      peak_concurrency: candidate.userConcurrencySchedule.peakConcurrency,
-      idle_concurrency: candidate.userConcurrencySchedule.idleConcurrency,
-      peak_rpm: candidate.userConcurrencySchedule.peakRpm,
-      idle_rpm: candidate.userConcurrencySchedule.idleRpm,
-      exempt_user_ids: candidate.userConcurrencySchedule.exemptUserIds,
-    },
-    accounts: candidate.accounts.map((account) => ({
-      key: account.key,
-      email: account.email,
-      label: account.label,
-      share_count: account.shareCount,
-      redistribution_enabled: account.redistributionEnabled,
-      reserve_mode: account.reserveMode,
-      reserve_value: account.reserveValue,
-      target_group_ids: account.targetGroupIds,
-      enabled: account.enabled,
-    })),
-  }))
+  return fromRawConfig(toRawConfig(serviceConfigSchema.parse(input)))
 }
 
 export async function loadConfig(path: string): Promise<ServiceConfig> {
@@ -349,16 +318,14 @@ export async function loadConfig(path: string): Promise<ServiceConfig> {
 }
 
 export async function saveConfig(path: string, config: ServiceConfig): Promise<void> {
-  const raw = toRawConfig(config)
-  await mkdir(dirname(path), { recursive: true })
-  await writeFile(path, `${JSON.stringify(raw, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+  await writeAtomicJson(path, toRawConfig(config), 2)
 }
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().default('127.0.0.1'),
   PORT: z.coerce.number().int().positive().default(8080),
-  CONFIG_PATH: z.string().default('./config.json'),
+  CONFIG_PATH: z.string().default('./runtime-config/config.json'),
   STATE_PATH: z.string().default('./data/state.json'),
   SUB2API_BASE_URL: z.url().default('http://sub2api:8080/api/v1'),
   SUB2API_ADMIN_API_KEY: z.string().min(1),

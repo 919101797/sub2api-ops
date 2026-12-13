@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { ArrowRight, ChevronDown, Wifi, Server } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import type { AccountInfrastructure, AccountRuntime } from '@shared/contracts'
 import { AccountAnalyticsPanel } from './AccountAnalyticsPanel'
 import { ResetCyclePanel } from './ResetCyclePanel'
 import { StatusPill } from './ui'
+import { QuotaMeter } from './QuotaMeter'
 import { Disclosure } from './Disclosure'
 import { currency, percent } from '@/lib/format'
 
@@ -17,6 +18,18 @@ export function AccountLink({
   const [expanded, setExpanded] = useState(false)
   const capacity = account.capacity
   const proxy = infrastructure?.proxy
+  const proxyName = !infrastructure
+    ? '等待家宽信息'
+    : infrastructure.error
+      ? '家宽查询失败'
+      : (proxy?.name ?? '未绑定家宽')
+  const linkStatus = !infrastructure
+    ? '查询中'
+    : infrastructure.error
+      ? '查询失败'
+      : proxy?.status === 'active'
+        ? '出口在线'
+        : (proxy?.status ?? '未配置')
   const panelId = `account-details-${account.key}`
   return (
     <article className={`account-link${expanded ? ' is-expanded' : ''}`}>
@@ -26,38 +39,44 @@ export function AccountLink({
         aria-label={`${expanded ? '收起' : '展开'} ${account.label} 的周期与用量`}
         aria-expanded={expanded}
         aria-controls={panelId}
+        aria-describedby={`${panelId}-usage`}
         onClick={() => setExpanded(!expanded)}
       >
         <span className="account-link__identity">
-          <span className="account-monogram">{account.label.slice(0, 1).toUpperCase()}</span>
           <span>
             <strong>{account.label}</strong>
             <small>{account.email}</small>
           </span>
         </span>
-        <span className="account-link__connector" aria-hidden="true">
-          <i />
-          <ArrowRight size={15} />
-        </span>
         <span className="account-link__proxy">
-          <span className="proxy-icon">
-            <Wifi size={19} aria-hidden="true" />
-          </span>
           <span>
-            <strong>{proxy?.name ?? '未绑定家宽'}</strong>
-            <small>{proxy ? `${proxy.protocol} · ${proxy.endpoint}` : (infrastructure?.error ?? '等待关联信息')}</small>
+            <strong>{proxyName}</strong>
+            {infrastructure?.error ? (
+              <small>{infrastructure.error}</small>
+            ) : (
+              proxy && (
+                <small>
+                  {proxy.protocol} · {proxy.endpoint}
+                </small>
+              )
+            )}
           </span>
         </span>
-        <span className="account-link__quota">
+        <span className="account-link__quota" id={`${panelId}-usage`}>
           <small>周限 / 每份容量</small>
           <strong>
             {percent(capacity?.usedPercent)}
             <i> / </i>
             {currency(capacity?.perShareCapacityUsd)}
           </strong>
+          {capacity && <QuotaMeter label={account.label} used={capacity.usedPercent} />}
         </span>
-        <StatusPill tone={account.lastError ? 'danger' : proxy?.status === 'active' ? 'healthy' : 'neutral'}>
-          {account.lastError ? '账号异常' : proxy?.status === 'active' ? '出口在线' : proxy ? proxy.status : '未配置'}
+        <StatusPill
+          tone={
+            account.lastError || infrastructure?.error ? 'danger' : proxy?.status === 'active' ? 'healthy' : 'neutral'
+          }
+        >
+          {account.lastError ? '账号异常' : linkStatus}
         </StatusPill>
         <ChevronDown size={17} className="account-link__chevron" aria-hidden="true" />
       </button>
@@ -69,7 +88,6 @@ export function AccountLink({
       <Disclosure open={expanded} id={panelId}>
         <div className="account-link__allocations">
           <span>
-            <Server size={14} />
             订阅分组
           </span>
           {(capacity?.groups ?? []).map((group) => (

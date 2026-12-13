@@ -1,11 +1,16 @@
 {
   "version": 11,
-  "fixed_group_ids": [],
+  "fixed_group_ids": [
+    1,
+    2
+  ],
   "reset_sync": {
     "interval_seconds": 180,
-    "request_timeout_seconds": 25,
-    "reset_at_tolerance_seconds": 300,
-    "usage_drop_tolerance_percent": 0.5
+    "request_timeout_seconds": 15,
+    "reset_at_tolerance_seconds": 3600,
+    "usage_drop_tolerance_percent": 1,
+    "auto_use_reset_credit": true,
+    "reset_credit_lead_minutes": 30
   },
   "capacity_sync": {
     "interval_seconds": 600,
@@ -27,24 +32,24 @@
       }
     ],
     "peak_concurrency": 3,
-    "idle_concurrency": 5,
+    "idle_concurrency": 8,
     "peak_rpm": 30,
-    "idle_rpm": 60,
+    "idle_rpm": 120,
     "exempt_user_ids": []
   },
   "accounts": [
     {
-      "key": "example-account",
-      "email": "account@example.com",
-      "label": "示例账号",
-      "share_count": 1,
-      "reserve_mode": "usd",
-      "reserve_value": 0,
+      "key": "account-1",
+      "email": "ops-1@example.com",
+      "label": "主力账号",
+      "share_count": 3,
+      "redistribution_enabled": false,
+      "reserve_mode": "percent",
+      "reserve_value": 10,
       "target_group_ids": [
-        1
+        12
       ],
-      "enabled": false,
-      "redistribution_enabled": false
+      "enabled": false
     }
   ]
 }

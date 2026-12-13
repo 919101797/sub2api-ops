@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServiceConfig } from '../../shared/contracts.js'
 import { StateStore } from '../store.js'
 import { loadConfig, saveConfig } from '../config.js'
-import { Sub2ApiClient, type UpstreamUser } from '../sub2api-client.js'
+import { Sub2ApiClient, Sub2ApiError, type UpstreamUser } from '../sub2api-client.js'
 import { AutomationEngine } from './engine.js'
 
 const temporaryDirectories: string[] = []
@@ -25,6 +25,8 @@ const config: ServiceConfig = {
     requestTimeoutSeconds: 25,
     resetAtToleranceSeconds: 300,
     usageDropTolerancePercent: 0.5,
+    autoUseResetCredit: true,
+    resetCreditLeadMinutes: 30,
   },
   capacitySync: {
     intervalSeconds: 600,
@@ -62,6 +64,36 @@ afterEach(async () => {
 })
 
 describe('AutomationEngine capacity synchronization', () => {
+  it('场景-003-14：基础周限只写入差额达到最小变动的分组', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'quota-sync-threshold-'))
+    temporaryDirectories.push(directory)
+    const store = new StateStore(join(directory, 'state.json'))
+    await store.initialize()
+    const client = new Sub2ApiClient('http://example.test', 'test-key', 1000)
+    const settings = structuredClone(config)
+    settings.accounts[0]!.reserveValue = 100
+    const engine = new AutomationEngine(settings, client, store, readUsers, persistConfig)
+    await engine.initialize()
+    await store.updateAccount('163', account => { account.accountId = 5 })
+    vi.spyOn(client, 'openAIQuota').mockResolvedValue({
+      rate_limit: { primary_window: { reset_at: 2_000_000_000, used_percent: 40 } }, fetched_at: 1_999_900_000,
+    })
+    vi.spyOn(client, 'accountUsage').mockResolvedValue({
+      seven_day: { utilization: 0.4, resets_at: null, window_stats: { standard_cost: 400 } },
+    })
+    vi.spyOn(client, 'activeSubscriptions').mockResolvedValue([])
+    vi.spyOn(client, 'group').mockImplementation(async id => ({
+      id, name: String(id), rate_multiplier: 1, daily_limit_usd: null, monthly_limit_usd: null,
+      weekly_limit_usd: id === 5 ? 299.01 : 299,
+    }))
+    const update = vi.spyOn(client, 'updateGroupWeeklyLimit').mockImplementation(async (group, limit) => ({
+      ...group, weekly_limit_usd: limit,
+    }))
+    await engine.run('capacity')
+    expect(update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 13 }), 300)
+    expect(store.snapshot().jobs.capacity.failures).toBe(0)
+  })
+
   it('backfills an initial estimate while usage remains in an already sampled eligible bucket', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'quota-sync-engine-'))
     temporaryDirectories.push(directory)
@@ -304,7 +336,7 @@ describe('AutomationEngine user concurrency schedule', () => {
       { id: 3, email: 'three@example.com', username: 'three', role: 'user', status: 'disabled', concurrency: 5, rpm_limit: 0 },
       { id: 4, email: 'four@example.com', username: 'four', role: 'user', status: 'active', concurrency: 2, rpm_limit: 0 },
     ])
-    const update = vi.spyOn(client, 'batchSetUserLimits').mockResolvedValue(1)
+    const update = vi.spyOn(client, 'batchSetUserLimits').mockImplementation(async ids => ids.length)
 
     await engine.runUserConcurrency(new Date('2026-08-26T14:30:00+08:00'))
 
@@ -375,6 +407,46 @@ describe('AutomationEngine user concurrency schedule', () => {
   })
 })
 
+it('场景-002-08：重启后只补原清单中未确认成功的订阅，不重建清单', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'quota-sync-resume-'))
+  temporaryDirectories.push(directory)
+  const client = new Sub2ApiClient('http://example.test', 'test-key', 1000)
+  const start = async () => {
+    const store = new StateStore(join(directory, 'state.json'))
+    await store.initialize()
+    const engine = new AutomationEngine(config, client, store, readUsers, persistConfig)
+    await engine.initialize()
+    return { store, engine }
+  }
+  const first = await start()
+  await first.store.updateAccount('163', account => { account.accountId = 5 })
+  const boundary = 2_000_000_000
+  const next = boundary + 7 * 86400
+  vi.spyOn(client, 'openAIQuota')
+    .mockResolvedValueOnce({ rate_limit: { primary_window: { reset_at: boundary, used_percent: 95 } }, fetched_at: boundary - 60 })
+    .mockResolvedValue({ rate_limit: { primary_window: { reset_at: next, used_percent: 2 } }, fetched_at: boundary + 60 })
+  const subscription = (id: number) => ({ id, user_id: id, group_id: 5, status: 'active' as const, weekly_usage_usd: 10 })
+  const list = vi.spyOn(client, 'activeSubscriptions')
+    .mockResolvedValueOnce([subscription(1), subscription(2)])
+    .mockResolvedValue([subscription(2), subscription(3)])
+  const reset = vi.spyOn(client, 'resetSubscriptionWeekly')
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Sub2ApiError('订阅 2 未执行', 400))
+    .mockResolvedValue(undefined)
+
+  await first.engine.run('reset')
+  await first.engine.run('reset')
+  expect(first.store.snapshot().accounts['163']!.reset.pendingEvent?.completedSubscriptionIds).toEqual([1])
+  const resumed = await start()
+  await resumed.engine.run('reset')
+  await resumed.engine.run('reset')
+  expect(list).toHaveBeenCalledTimes(2)
+  expect(reset.mock.calls).toEqual([[1], [2], [2]])
+  const state = resumed.store.snapshot().accounts['163']!.reset
+  expect(state.lastHandledResetAt).toBe(next)
+  expect(state.pendingEvent).toBeNull()
+})
+
 it('场景-002-01/03/06：首次基线和窗口抖动保持再均分开启', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'quota-sync-baseline-')); temporaryDirectories.push(directory)
   const store = new StateStore(join(directory, 'state.json')); await store.initialize()
@@ -401,7 +473,7 @@ it('场景-002-06/003-09/10/13：主动追加不重复，新周期持久关闭�
   const persist = vi.fn((next: ServiceConfig) => saveConfig(configPath, next))
   await saveConfig(configPath, enabled)
   const engine = new AutomationEngine(enabled, client, store, readUsers, persist); await engine.initialize()
-  let resetAt = 2_000_000_000, usedPercent = 40, cost = 400, memberUsage = 100
+  let resetAt = 2_000_000_000, usedPercent = 40, cost = 400, memberUsage = 300
   await store.updateAccount('163', account => { account.accountId = 5; account.reset.observation = { resetAt, usedPercent, fetchedAt: resetAt - 100000, observedAt: new Date().toISOString() } })
   vi.spyOn(client, 'openAIQuota').mockImplementation(async () => ({ rate_limit: { primary_window: { reset_at: resetAt, used_percent: usedPercent } }, fetched_at: resetAt - 100000 }))
   vi.spyOn(client, 'accountUsage').mockImplementation(async () => ({ seven_day: { utilization: usedPercent / 100, resets_at: null, window_stats: { standard_cost: cost } } }))
@@ -472,4 +544,355 @@ it('场景-003-11：同一账号的周期重置和额度追加串行执行', asy
   expect(quota).toHaveBeenCalledTimes(1)
   release(); await Promise.all([reset, capacity])
   expect(quota).toHaveBeenCalledTimes(2)
+})
+
+async function setupEngine() {
+  const dir = await mkdtemp(join(tmpdir(), 'ops-check-'))
+  temporaryDirectories.push(dir)
+  const path = join(dir, 'state.json')
+  const client = new Sub2ApiClient('http://example.test', 'test', 1000)
+  const settings = structuredClone(config)
+  const start = async (source = settings) => {
+    const store = new StateStore(path)
+    await store.initialize()
+    const engine = new AutomationEngine(source, client, store, readUsers, persistConfig)
+    await engine.initialize()
+    return { store, engine }
+  }
+  const quota = vi.spyOn(client, 'openAIQuota').mockResolvedValue({
+    rate_limit: { primary_window: { reset_at: 2000000000, used_percent: 40 } }, fetched_at: 1999900000,
+  })
+  const subscriptions = vi.spyOn(client, 'activeSubscriptions').mockResolvedValue([{id: 42, user_id: 4, status: 'active', group_id: 5, weekly_usage_usd: 5}])
+  const original = await start()
+  await original.store.updateAccount('163', account => { account.accountId = 5 })
+  return { ...original, start, client, quota, subscriptions, settings, path }
+}
+
+it('场景-002-09/10/11：延迟佐证触发，回执不明时重启暂停并保留原归属', async () => {
+  const { engine, quota, client, start, settings } = await setupEngine()
+  await engine.run('reset')
+  const window = { reset_at: 2000604800, used_percent: 40 }
+  quota.mockResolvedValueOnce({ rate_limit: { primary_window: window }, fetched_at: 1999999999 })
+    .mockResolvedValue({ rate_limit: { primary_window: { ...window, used_percent: 1 } }, fetched_at: 2000000001 })
+  const reset = vi.spyOn(client, 'resetSubscriptionWeekly').mockRejectedValue(new Error('回执丢失'))
+  await engine.run('reset')
+  expect(reset).not.toHaveBeenCalled()
+  await engine.run('reset')
+  const restarted = await start()
+  await restarted.engine.run('reset')
+  expect(reset).toHaveBeenCalledOnce()
+  const pending = restarted.store.snapshot().accounts['163']!.reset.pendingEvent!
+  expect(pending.inFlight).toBe(42)
+  const changed = structuredClone(settings)
+  changed.accounts[0]!.targetGroupIds = [13]
+  await expect(restarted.engine.replaceConfig(changed)).rejects.toThrow(/未完成/)
+  await restarted.engine.confirmReset('163', pending.id, 42, 'completed', 'admin')
+  await restarted.engine.run('reset')
+  expect(reset).toHaveBeenCalledOnce()
+  expect(restarted.store.snapshot().accounts['163']!.reset.pendingEvent).toBeNull()
+})
+
+it('场景-004-14/16/17：换绑不继承旧账号且拒绝旧修订', async () => {
+  const { engine, store, settings, quota, client } = await setupEngine()
+  const revision = engine.revision
+  await engine.run('reset')
+  const next = structuredClone(settings)
+  next.accounts[0]!.email = 'next@example.test'
+  next.resetSync.requestTimeoutSeconds = 9
+  vi.spyOn(client, 'resolveOpenAIAccount').mockResolvedValue({id: 11, name: next.accounts[0]!.email, status:'active'})
+  await engine.replaceConfig(next, revision)
+  engine.stop()
+  expect(store.snapshot().accounts['163']!.reset.observation).toBeUndefined()
+  await engine.run('reset')
+  expect(quota.mock.calls).toEqual([[5],[11]])
+  await expect(engine.replaceConfig(settings, revision)).rejects.toMatchObject({status:409})
+  expect(engine.getConfig().accounts[0]!.email).toBe(next.accounts[0]!.email)
+})
+
+it('场景-004-15/008-45：开始任务落盘失败后可重试，重复执行不受理', async () => {
+  const { engine, store } = await setupEngine()
+  vi.spyOn(store, 'startJob').mockRejectedValueOnce(new Error('disk'))
+  await expect(engine.run('reset')).rejects.toThrow('disk')
+  const run = engine.run('reset')
+  expect(engine.tryRun('reset', vi.fn())).toBe(false)
+  await run
+  expect(store.snapshot().jobs.reset.health).toBe('healthy')
+})
+
+it('场景-003-17/18/19/20：每轮共享订阅，重试失败组并核对新增目标及成本时间', async () => {
+  const { engine, store, settings, subscriptions, client } = await setupEngine()
+  const next = structuredClone(settings)
+  next.accounts.push({ ...next.accounts[0]!, key:'two', email:'two@example.test', targetGroupIds:[15] })
+  await engine.replaceConfig(next)
+  engine.stop()
+  await store.updateAccount('two', account => { account.accountId=6 })
+  const usage = vi.spyOn(client,'accountUsage').mockResolvedValue({seven_day:{utilization:0.4,resets_at:null,window_stats:{standard_cost:400}}})
+  const limits = new Map<number, number>()
+  vi.spyOn(client,'group').mockImplementation(async id => ({id,name:'g',weekly_limit_usd:limits.get(id)??null,daily_limit_usd:null,monthly_limit_usd:null,rate_multiplier:1}))
+  const update = vi.spyOn(client,'updateGroupWeeklyLimit').mockRejectedValueOnce(new Error('busy')).mockImplementation(async (g,limit) => {
+    limits.set(g.id,limit)
+    return {...g,weekly_limit_usd:limit}
+  })
+  await engine.run('capacity')
+  expect(store.snapshot().jobs.capacity.health).toBe('degraded')
+  expect(subscriptions).toHaveBeenCalledOnce()
+  update.mockClear()
+  await engine.run('capacity')
+  expect(update.mock.calls.map(([g])=>g.id)).toEqual([5])
+  next.accounts[0]!.targetGroupIds = [5, 17]
+  await engine.replaceConfig(next)
+  engine.stop()
+  update.mockClear()
+  await engine.run('capacity')
+  expect(update.mock.calls.map(([g])=>g.id)).toEqual([17])
+  usage.mockResolvedValue({seven_day:{utilization:0.4,resets_at:'2020-01-01T00:00:00Z',window_stats:{standard_cost:400}}})
+  await engine.run('capacity')
+  expect(store.snapshot().jobs.capacity.failures).toEqual(2)
+})
+
+it('场景-009-12/13：关闭峰谷时未全部更新，恢复任务持久化且其他计划仍在', async () => {
+  const { engine, store, settings, client, start } = await setupEngine()
+  settings.userConcurrencySchedule.enabled = true
+  readUsers.mockResolvedValue([{id:7,role:'user',status:'active',username:'user',email:'u@example.test',concurrency:1,rpm_limit:1}])
+  vi.spyOn(client,'batchSetUserLimits').mockResolvedValueOnce(0).mockResolvedValue(1)
+  const next = structuredClone(settings)
+  next.userConcurrencySchedule.enabled = false
+  vi.useFakeTimers()
+  const warning = await engine.replaceConfig(next)
+  expect(warning).toContain('恢复')
+  expect(vi.getTimerCount()).toBeGreaterThanOrEqual(3)
+  engine.stop()
+  await store.update(()=>undefined)
+  expect(store.snapshot().restoreIdle).toBe(true)
+  const restarted = await start(next)
+  await restarted.engine.runUserConcurrency()
+  expect(restarted.store.snapshot().restoreIdle).toBeFalsy()
+})
+
+it('场景-004-13/008-46：写入失败不触发清理，保存后失败返回警告，逾期可见',async()=>{
+  const {engine,settings,store}=await setupEngine()
+  const cleanup=vi.fn().mockRejectedValue(new Error('db'))
+  persistConfig.mockRejectedValueOnce(new Error('save failed'))
+  await expect(engine.replaceConfig(settings,engine.revision,cleanup)).rejects.toThrow('save failed')
+  expect(cleanup).not.toHaveBeenCalled()
+  const warning=await engine.replaceConfig(settings,engine.revision,cleanup)
+  engine.stop()
+  expect(warning).toContain('留存')
+  await store.setNextRun('reset',new Date(Date.now()-3600_000).toISOString())
+  expect(engine.jobs().find(j=>j.kind==='reset')?.health).toBe('degraded')
+})
+
+it('场景-008-47：已停机时在途任务完成不会重新排程', async () => {
+  const {engine, quota, store}=await setupEngine()
+  const stop = Promise.withResolvers<void>()
+  const entered = Promise.withResolvers<void>()
+  const finished = Promise.withResolvers<void>()
+  quota.mockImplementationOnce(async()=>{
+    entered.resolve()
+    await stop.promise
+    return {rate_limit:{primary_window:{reset_at:2000000000,used_percent:40}},fetched_at:1999900000}
+  })
+  const save=store.finishJob.bind(store)
+  vi.spyOn(store,'finishJob').mockImplementation(async (...args)=>{await save(...args);finished.resolve()})
+  vi.useFakeTimers()
+  try {
+    engine.start()
+    await vi.advanceTimersByTimeAsync(1)
+    await entered.promise
+    engine.stop()
+    stop.resolve()
+    await finished.promise
+    await vi.advanceTimersByTimeAsync(200000)
+    expect(quota).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {engine.stop();vi.useRealTimers()}
+})
+
+it('场景-009-12：关闭配置未保存时不遗留闲时恢复任务，重启以已保存的开关为准', async () => {
+  const { engine, settings, store, start } = await setupEngine()
+  settings.userConcurrencySchedule.enabled = true
+  const next = structuredClone(settings)
+  next.userConcurrencySchedule.enabled = false
+  persistConfig.mockRejectedValueOnce(new Error('write failed'))
+  await expect(engine.replaceConfig(next)).rejects.toThrow('write failed')
+  expect(store.restoreIdle).toBe(false)
+  await store.update(draft => { draft.restoreIdle = true })
+  const restarted = await start(settings)
+  expect(restarted.store.restoreIdle).toBe(false)
+})
+
+it('场景-002-09/11：未执行只允许下一轮补发，旧确认失效，移出的订阅暂停', async () => {
+  const { engine, store, quota, client, subscriptions } = await setupEngine()
+  await engine.run('reset')
+  quota.mockResolvedValue({rate_limit:{primary_window:{reset_at:2000604800, used_percent:1}}, fetched_at:2000000001})
+  const reset = vi.spyOn(client, 'resetSubscriptionWeekly').mockRejectedValueOnce(new Error('unknown')).mockResolvedValue(undefined)
+  await engine.run('reset')
+  const event = store.account('163')!.reset.pendingEvent!
+  await expect(engine.confirmReset('163', event.id, 43, 'retry', 'admin')).rejects.toMatchObject({status:409})
+  await engine.confirmReset('163', event.id, 42, 'retry', 'admin')
+  await expect(engine.confirmReset('163', event.id, 42, 'retry', 'admin')).rejects.toMatchObject({status:409})
+  subscriptions.mockResolvedValueOnce([])
+  await engine.run('reset')
+  expect(reset).toHaveBeenCalledOnce()
+  expect(store.account('163')!.lastError).toContain('订阅归属')
+  await engine.run('reset')
+  expect(reset).toHaveBeenCalledTimes(2)
+  expect(store.account('163')!.reset.pendingEvent).toBeNull()
+})
+
+describe('临期重置卡', () => {
+  const now = Date.parse('2026-12-12T12:00:00Z')
+  const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString()
+  const snapshot = (...dates: string[]) => ({
+    fetched_at: Math.floor(Date.now() / 1000),
+    rate_limit: { primary_window: { reset_at: 2_000_000_000, used_percent: 37 } },
+    rate_limit_reset_credits: { available_count: dates.length, credits: dates.map(expires_at => ({ expires_at })) },
+  })
+  async function setup() {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(now)
+    const ctx = await setupEngine()
+    const resolve = vi.spyOn(ctx.client, 'resolveOpenAIAccount').mockResolvedValue({ id: 5, name: 'one@example.com', status: 'active' })
+    const use = vi.spyOn(ctx.client, 'useResetCredit').mockResolvedValue('redeemed')
+    const reset = vi.spyOn(ctx.client, 'resetSubscriptionWeekly').mockResolvedValue(undefined)
+    return { ...ctx, resolve, use, reset }
+  }
+
+  it('场景-002-12：一张临期即可使用，扣了远期卡后重启也不重发，不直接重置订阅', async () => {
+    const { engine, start, store, quota, use, reset } = await setup()
+    quota.mockResolvedValueOnce(snapshot(at(3 * 1440), '2026-12-12T20:30:00+08:00')).mockResolvedValue(snapshot(at(30)))
+    await engine.run('reset')
+    expect(use).toHaveBeenCalledExactlyOnceWith(5)
+    expect(store.snapshot().events).toContainEqual(expect.objectContaining({
+      category: 'reset', severity: 'success', summary: expect.stringContaining('重置卡'),
+      details: expect.objectContaining({ expiresAt: at(30) }),
+    }))
+    const restarted = await start()
+    await restarted.engine.run('reset')
+    expect(use).toHaveBeenCalledOnce()
+    expect(reset).not.toHaveBeenCalled()
+    expect(restarted.store.account('163')?.reset.observation?.usedPercent).toBe(37)
+  })
+
+  it('场景-002-13：跳过不可用或未到时间的卡，关闭只影响用卡，停用账号不再检查', async () => {
+    const { engine, settings, quota, use, store } = await setup()
+    for (const data of [snapshot(), snapshot('bad', '2026-12-12', at(0), at(-2), at(31)),
+      { ...snapshot(), rate_limit_reset_credits: { available_count: 1 } },
+      { ...snapshot(), rate_limit_reset_credits: { ...snapshot(at(2)).rate_limit_reset_credits, available_count: 0 } },
+    ]) {
+      quota.mockResolvedValueOnce(data)
+      await engine.run('reset')
+    }
+    quota.mockResolvedValue(snapshot(at(10)))
+    settings.resetSync.autoUseResetCredit = false
+    await engine.run('reset')
+    expect(store.account('163')?.reset.observation?.usedPercent).toBe(37)
+    settings.resetSync.autoUseResetCredit = true
+    settings.resetSync.resetCreditLeadMinutes = 9
+    await engine.run('reset')
+    expect(use).not.toHaveBeenCalled()
+    settings.resetSync.resetCreditLeadMinutes = 10
+    await engine.run('reset')
+    expect(use).toHaveBeenCalledOnce()
+    settings.accounts[0]!.enabled = false
+    quota.mockClear()
+    await engine.run('reset')
+    expect(quota).not.toHaveBeenCalled()
+  })
+
+  it('场景-002-14：未知回执重启后不重复扣卡，活动不保存敏感回执', async () => {
+    const { engine, start, quota, use, store } = await setup()
+    quota.mockResolvedValue(snapshot(at(15)))
+    use.mockRejectedValue(new Error('private-response'))
+    await engine.run('reset')
+    expect(store.jobs().reset.health).toBe('degraded')
+    expect(store.snapshot().events[0]?.summary).toMatch(/重置卡.*核对/)
+    expect(JSON.stringify(store.snapshot())).not.toContain('private-response')
+    const restarted = await start()
+    await restarted.engine.run('reset')
+    expect(use).toHaveBeenCalledOnce()
+    expect(restarted.store.jobs().reset.health).toBe('degraded')
+  })
+
+  it.each(['pending', 'redeemed'])('场景-002-14：用卡状态 %s 写入失败时不重复消费', async outcome => {
+    const { engine, quota, use, store, start } = await setup()
+    const update = store.update.bind(store)
+    vi.spyOn(store, 'update').mockImplementation(mutator => update(async draft => {
+      await mutator(draft)
+      if (draft.resetCreditUses?.[5]?.outcome === outcome) throw new Error('写入失败')
+    }))
+    quota.mockResolvedValue(snapshot(at(5)))
+    await engine.run('reset')
+    expect(store.jobs().reset.health).toBe('degraded')
+    expect(use).toHaveBeenCalledTimes(outcome === 'pending' ? 0 : 1)
+    const restarted = await start()
+    await restarted.engine.run('reset')
+    expect(use).toHaveBeenCalledOnce()
+    expect(restarted.store.jobs().reset.health).toBe(outcome === 'pending' ? 'healthy' : 'degraded')
+  })
+
+  it('场景-002-14：绑定不符或用卡前关闭开关时不消费', async () => {
+    const { engine, settings, quota, use, resolve, store } = await setup()
+    quota.mockResolvedValue(snapshot(at(5)))
+    resolve.mockResolvedValueOnce({ id: 6, name: 'one@example.com', status: 'active' })
+    await engine.run('reset')
+    expect(store.jobs().reset.health).toBe('degraded')
+    resolve.mockImplementationOnce(async () => {
+      const next = structuredClone(settings)
+      next.resetSync.autoUseResetCredit = false
+      await engine.replaceConfig(next)
+      engine.stop()
+      return { id: 5, name: 'one@example.com', status: 'active' }
+    })
+    await engine.run('reset')
+    expect(use).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('场景-002-15：一张已临期，下一张进入临期范围时重新核对是否还在（%s）', async available => {
+    const { engine, settings, quota, use, store, client } = await setup()
+    settings.resetSync.resetCreditLeadMinutes = 1
+    quota.mockResolvedValueOnce(snapshot(at(0.5), at(2))).mockImplementation(async () =>
+      available ? snapshot(at(2)) : snapshot(),
+    )
+    vi.spyOn(client, 'accountUsage').mockResolvedValue({ seven_day: { utilization: 0, resets_at: null } })
+    engine.start()
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.waitFor(() => expect(store.jobs().reset.nextRunAt).toBe(at(1)))
+      expect(use).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(60_000)
+      await vi.waitFor(() => expect(Date.parse(store.jobs().reset.nextRunAt!)).toBeGreaterThan(Date.parse(at(1))))
+      expect(use).toHaveBeenCalledTimes(available ? 2 : 1)
+    } finally {
+      engine.stop()
+      await store.update(() => undefined)
+    }
+  })
+
+  it.each([false, true])('场景-002-15：手动发现=%s 时提前在用卡边界重新读取配额，停机清空定时器', async manual => {
+    const { engine, settings, quota, use, store, client } = await setup()
+    settings.resetSync.resetCreditLeadMinutes = 1
+    if (manual) quota.mockResolvedValueOnce(snapshot())
+    quota.mockImplementation(async () => snapshot(at(2)))
+    vi.spyOn(client, 'accountUsage').mockResolvedValue({ seven_day: { utilization: 0, resets_at: null } })
+    const schedule = vi.spyOn(store, 'setNextRun')
+    engine.start()
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      if (manual) {
+        await vi.waitFor(() => expect(Date.parse(store.jobs().reset.nextRunAt!)).toBeGreaterThanOrEqual(Date.parse(at(3))))
+        await engine.run('reset', true)
+      }
+      await vi.waitFor(() => expect(schedule).toHaveBeenCalledWith('reset', at(1)))
+      expect(use).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(60_000)
+      await vi.waitFor(() => expect(use).toHaveBeenCalledOnce())
+      await vi.waitFor(() => expect(store.jobs().reset.running).toBe(false))
+      expect(quota.mock.calls.length).toBeGreaterThanOrEqual(2)
+    } finally {
+      engine.stop()
+      await store.update(() => undefined)
+    }
+    expect(vi.getTimerCount()).toBe(0)
+  })
 })

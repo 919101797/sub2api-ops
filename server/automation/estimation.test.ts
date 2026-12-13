@@ -111,6 +111,13 @@ describe('rolling capacity estimate', () => {
 })
 
 describe('isNewResetWindow', () => {
+  it('场景-002-07：时间移动和降幅必须超过容差，到期时刻本身可作为佐证', () => {
+    const previous = observation(1_000, 80, 900)
+    expect(isNewResetWindow(previous, observation(1_300, 1, 1_000), 300, 0.5)).toBe(false)
+    expect(isNewResetWindow(previous, observation(1_301, 79.5, 999), 300, 0.5)).toBe(false)
+    expect(isNewResetWindow(previous, observation(1_301, 79.5, 1_000), 300, 0.5)).toBe(true)
+  })
+
   it('detects a moved reset time with a clear utilization drop', () => {
     expect(isNewResetWindow(observation(900, 68), observation(1_700, 2), 300, 0.5)).toBe(true)
   })

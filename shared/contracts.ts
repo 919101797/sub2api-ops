@@ -23,6 +23,8 @@ export interface ServiceConfig {
     requestTimeoutSeconds: number
     resetAtToleranceSeconds: number
     usageDropTolerancePercent: number
+    autoUseResetCredit: boolean
+    resetCreditLeadMinutes: number
   }
   capacitySync: {
     intervalSeconds: number
@@ -64,6 +66,7 @@ export interface PendingResetEvent {
   observation: QuotaObservation
   targetSubscriptionIds: number[]
   completedSubscriptionIds: number[]
+  inFlight?: number
   restoreRedistributionLimits?: { limitUsd: number; groupIds: number[] }
 }
 
@@ -179,7 +182,8 @@ export interface AccountInfrastructure {
 }
 
 export interface JobRuntime {
-  kind: JobKind
+  kind: JobKind | 'concurrency'
+  lastSuccessAt?: string
   health: JobHealth
   running: boolean
   lastStartedAt?: string
@@ -204,11 +208,14 @@ export interface PersistedState {
   version: 2
   updatedAt: string
   accounts: Record<string, AccountRuntime>
-  jobs: Record<JobKind, JobRuntime>
+  jobs: Record<JobKind, JobRuntime> & { concurrency?: JobRuntime }
+  resetCreditUses?: Record<number, { expiresAt: number; outcome: 'pending' | 'redeemed' | 'unavailable' }>
+  restoreIdle?: boolean
   events: AuditEvent[]
 }
 
 export interface DashboardResponse {
+  configRevision: string
   generatedAt: string
   service: {
     health: 'healthy' | 'degraded'
@@ -398,6 +405,7 @@ export interface PromptAuditFilterOptionsResponse {
 }
 
 export interface PromptAuditSessionResponse {
+  nextCursor: string | null
   fingerprint: string
   startedAt: string
   endedAt: string
@@ -433,6 +441,7 @@ export interface PromptAuditPurgeResponse {
   deletedRecords: number
   deletedImages: number
   freedImageBytes: number
+  pendingImages: number
 }
 
 export interface LoginInput {

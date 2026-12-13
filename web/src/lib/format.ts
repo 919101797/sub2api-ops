@@ -1,31 +1,41 @@
+const usd = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 })
+const percentage = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 })
+const timestamp = new Intl.DateTimeFormat('zh-CN', {
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+})
+const relative = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
+
 export function currency(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-  return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(value)
+  return usd.format(value)
 }
 
 export function percent(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
-  return `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format(value)}%`
+  return `${percentage.format(value)}%`
 }
 
 export function dateTime(value: string | number | null | undefined): string {
   if (!value) return '—'
   const date = typeof value === 'number' ? new Date(value * 1_000) : new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
-  return new Intl.DateTimeFormat('zh-CN', {
-    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-  }).format(date)
+  return timestamp.format(date)
 }
 
 export function relativeTime(value: string | null | undefined): string {
   if (!value) return '尚未运行'
   const delta = new Date(value).getTime() - Date.now()
-  const formatter = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
+  if (!Number.isFinite(delta)) return '—'
   const minutes = Math.round(delta / 60_000)
-  if (Math.abs(minutes) < 60) return formatter.format(minutes, 'minute')
+  if (Math.abs(minutes) < 60) return relative.format(minutes, 'minute')
   const hours = Math.round(delta / 3_600_000)
-  if (Math.abs(hours) < 24) return formatter.format(hours, 'hour')
-  return formatter.format(Math.round(delta / 86_400_000), 'day')
+  if (Math.abs(hours) < 24) return relative.format(hours, 'hour')
+  return relative.format(Math.round(delta / 86_400_000), 'day')
 }
 
 export function fileSize(value: number | null | undefined): string {
