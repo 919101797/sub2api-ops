@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { GlassSwitch, GlassSegmentedControl } from '@liquid-glass/react'
 import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -100,6 +102,20 @@ describe('AppShell mobile swipe navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: '快速跳转' }))
     expect(screen.queryByText('Enter 打开')).toBeNull()
     expect(screen.getByRole('textbox', { name: '搜索功能' })).toHaveFocus()
+  })
+
+  it('场景-008-68a：手机底栏只给玻璃底层着色，不在组件库的前景轮廓上覆盖遮罩', () => {
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(readFileSync('web/src/styles/glass.css', 'utf8'))
+    const mobile = Array.from(sheet.cssRules).filter((rule): rule is CSSStyleRule =>
+      rule instanceof CSSStyleRule && rule.selectorText.includes('.mobile-nav'))
+    expect(mobile.some(rule => rule.style.getPropertyValue('--lg-tint'))).toBe(true)
+    for (const { selectorText, style } of mobile) {
+      expect(selectorText).not.toMatch(/\.module-bar[^,]*::before/)
+      if (!style.getPropertyValue('backdrop-filter')) continue
+      expect(Number(style.getPropertyValue('z-index'))).toBeLessThan(0)
+      expect(style.getPropertyValue('pointer-events')).toBe('none')
+    }
   })
 
   it.each(['主导航', '移动端导航'])('场景-008-70、71：%s 拖动只预览，取消不切页，释放只触发一次跳转', (name) => {
@@ -257,6 +273,35 @@ describe('AppShell mobile swipe navigation', () => {
     fireEvent.touchEnd(input, { changedTouches: [touch(3, 170, 202)], touches: [] })
 
     expect(screen.getByLabelText('当前路径')).toHaveTextContent('/activity')
+  })
+
+  it('场景-008-68b：拖动开关和分段条不会带动正文或切页，双指缩放取消正文横滑', () => {
+    render(
+      <AppearanceProvider initialPreference={{ theme: 'light', style: 'plain' }}>
+        <MemoryRouter initialEntries={['/activity']}>
+          <AppShell user={user} onLogout={vi.fn()}>
+            <GlassSwitch checked onCheckedChange={vi.fn()} aria-label="自动执行" />
+            <GlassSegmentedControl items={['日', '周'].map(label => ({ label, value: label }))} value="日" onChange={vi.fn()} />
+            <CurrentPath />
+          </AppShell>
+        </MemoryRouter>
+      </AppearanceProvider>,
+    )
+    const workspace = screen.getByRole('main')
+    const inner = workspace.querySelector('.workspace__inner')
+    for (const target of [screen.getByRole('switch'), screen.getByText('日'), workspace]) {
+      const start = touch(1, 280, 200)
+      const end = touch(1, 140, 246)
+      fireEvent.touchStart(target, { touches: [start] })
+      fireEvent.touchMove(target, { touches: [end] })
+      if (target === workspace) {
+        expect(inner).toHaveClass('workspace__inner--dragging')
+        fireEvent.touchStart(target, { touches: [end, touch(2, 310, 290)] })
+      }
+      expect(inner).not.toHaveClass('workspace__inner--dragging')
+      fireEvent.touchEnd(target, { changedTouches: [end], touches: [] })
+      expect(screen.getByLabelText('当前路径')).toHaveTextContent('/activity')
+    }
   })
 
   it('switches modules when the swipe begins on a full-card button surface', () => {

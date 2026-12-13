@@ -196,6 +196,7 @@ function resizeSurface(lens: HTMLElement) {
 function reposition(event: Event) {
   if (last && event.type === 'resize') resizeSurface(last.lens)
   renderer?.invalidate()
+  if (event.type === 'scroll' && !last?.scene?.canvas) return
   invalidate()
 }
 

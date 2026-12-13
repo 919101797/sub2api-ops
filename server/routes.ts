@@ -123,6 +123,9 @@ function analyticsCycle(account: AccountRuntime | undefined, requestedResetAt: n
 }
 
 function errorResponse(error: unknown): { status: number; message: string } {
+  if (error instanceof Error && 'code' in error && error.code === '57014') {
+    return { status: 504, message: '数据库查询超时，请稍后重试。' }
+  }
   if (error instanceof z.ZodError) return { status: 400, message: error.issues[0]?.message ?? '请求数据无效' }
   if (error instanceof Sub2ApiError) return { status: Math.min(Math.max(error.status, 400), 599), message: error.message }
   if (error instanceof SyntaxError) return { status: 400, message: '请求数据格式无效' }
@@ -433,6 +436,7 @@ export async function registerRoutes(
       let success = false
       try {
         await client.unbanRiskControlledUser(userId)
+        promptAuditRepository.invalidateListReads()
         success = true
       } finally {
         await store.addEvent({ category: 'prompt_audit', severity: success ? 'success' : 'error',

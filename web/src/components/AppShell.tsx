@@ -44,7 +44,7 @@ function DesktopTabLink(props: TabLinkProps) {
 }
 
 const SWIPE_EDGE_GUARD = 24
-const SWIPE_BLOCK_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [data-no-swipe]'
+const SWIPE_BLOCK_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [data-no-swipe], .lg-tab-bar, .lg-knob'
 
 interface SwipeGesture {
   touchId: number
@@ -151,8 +151,15 @@ export function AppShell({
     }, 380)
   }
 
+  const cancelPageSwipe = () => {
+    const gesture = swipeGesture.current
+    swipeGesture.current = null
+    if (gesture) resetDraggedPage(gesture.axis === 'horizontal')
+  }
+
   const startPageSwipe = (event: ReactTouchEvent<HTMLElement>) => {
-    if (event.touches.length !== 1 || !window.matchMedia(MOBILE_BREAKPOINT).matches) return
+    if (event.touches.length !== 1) return cancelPageSwipe()
+    if (!window.matchMedia(MOBILE_BREAKPOINT).matches) return
     if (document.querySelector('[role="dialog"]')) return
     if (event.target instanceof Element && event.target.closest(SWIPE_BLOCK_SELECTOR)) return
     const touch = event.touches[0] ?? event.touches.item(0)
@@ -173,6 +180,7 @@ export function AppShell({
   const trackPageSwipe = (event: ReactTouchEvent<HTMLElement>) => {
     const gesture = swipeGesture.current
     if (!gesture) return
+    if (event.touches.length !== 1) return cancelPageSwipe()
     const touch = findTouch(event.touches, gesture.touchId)
     if (!touch) return
     gesture.lastX = touch.clientX
@@ -208,6 +216,7 @@ export function AppShell({
   }
 
   const finishPageSwipe = (event: ReactTouchEvent<HTMLElement>) => {
+    if (event.touches.length) return cancelPageSwipe()
     const gesture = swipeGesture.current
     swipeGesture.current = null
     if (!gesture) return
@@ -277,11 +286,7 @@ export function AppShell({
         onTouchStart={startPageSwipe}
         onTouchMove={trackPageSwipe}
         onTouchEnd={finishPageSwipe}
-        onTouchCancel={() => {
-          const gesture = swipeGesture.current
-          swipeGesture.current = null
-          if (gesture) resetDraggedPage(gesture.axis === 'horizontal')
-        }}
+        onTouchCancel={cancelPageSwipe}
         onClickCapture={(event) => {
           if (performance.now() >= suppressClickUntil.current) return
           event.preventDefault()

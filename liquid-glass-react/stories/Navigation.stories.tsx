@@ -67,6 +67,16 @@ export const Segments: StoryObj = {
   },
   play: async ({ canvas, userEvent }) => {
     const summer = canvas.getByRole('button', { name: '夏' })
+    // LG-03b：仅浏览器能做真实命中测试。检查相邻圆角和上下留白。
+    const doc = summer.ownerDocument
+    if (doc.elementFromPoint) {
+      const { left, right, top, bottom } = summer.getBoundingClientRect()
+      for (const x of [left + 2, right - 2]) {
+        for (const y of [top - 1, top + 2, bottom - 2, bottom + 1]) {
+          await expect(doc.elementFromPoint(x, y)?.closest('button')).toBe(summer)
+        }
+      }
+    }
     await userEvent.click(summer)
     await expect(summer).toHaveAttribute('aria-pressed', 'true')
     await userEvent.keyboard('{ArrowRight}')

@@ -40,6 +40,22 @@ function mount() {
   )
 }
 describe('SettingsPage', () => {
+  it('场景-004-03a：修改预留值时复用分组选项，固定与其他账号已占用的分组不可选', async () => {
+    const name = vi.fn(() => '空闲分组')
+    vi.mocked(api.settingsOptions).mockResolvedValueOnce({
+      ...settingsFixture, groups: [...settingsFixture.groups, { id: 15, get name() { return name() }, weeklyLimitUsd: null }],
+    })
+    mount()
+    await screen.findByText(/核心开发分组/)
+    name.mockClear()
+    fireEvent.change(screen.getByRole('spinbutton', { name: '账号 1 的预留值' }), { target: { value: '7' } })
+    expect(name).not.toHaveBeenCalled()
+    fireEvent.keyDown(screen.getByRole('combobox', { name: '账号 1 的目标分组' }), { key: 'ArrowDown' })
+    expect(screen.getByRole('option', { name: /固定分组/ })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('option', { name: /团队开发分组/ })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('option', { name: /空闲分组/ })).not.toHaveAttribute('aria-disabled', 'true')
+  })
+
   it('场景-004-22：重置卡默认开启，校验提前分钟，关掉保留有效时间', async () => {
     mount()
     fireEvent.click(screen.getByRole('tab', { name: '同步参数' }))

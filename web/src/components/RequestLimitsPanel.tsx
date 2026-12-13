@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { createFilter } from 'react-select'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { OpsSelect } from './OpsSelect'
 import type { RequestLimitsInput } from '@shared/request-limits'
@@ -9,6 +10,8 @@ import { Button, GlassInput, ErrorPanel, StatusPill } from './ui'
 import './RuntimeSettingsPanel.css'
 import './RequestLimitsPanel.css'
 
+type UserChoice = { value: number; label: string }
+const matchesUser = createFilter<UserChoice>()
 const queryKey = ['request-limits']
 export function RequestLimitsPanel({ users, active = true }: { active?: boolean; users: SettingsOptionsResponse['users'] }) {
   const cache = useQueryClient()
@@ -18,6 +21,17 @@ export function RequestLimitsPanel({ users, active = true }: { active?: boolean;
   const data = query.data
   const values = draft ?? (data ? { revision: data.revision, defaultMaxMiB: data.policy.defaultMaxMiB,
     largeThresholdMiB: data.policy.largeThresholdMiB, maxLargeConcurrent: data.policy.maxLargeConcurrent, userOverrides: data.policy.userOverrides } : null)
+  const { choices, byId } = useMemo(() => {
+    const choices: UserChoice[] = []
+    const byId = new Map<number, UserChoice>()
+    for (const user of users) {
+      const option = { value: user.id, label: `${user.username || user.email} · ${user.email} · #${user.id}` }
+      byId.set(user.id, option)
+      if (user.status === 'active') choices.push(option)
+    }
+    return { choices, byId }
+  }, [users])
+  const assigned = new Set(values?.userOverrides.map(row => row.userId))
   const stale = Boolean(draft && data && draft.revision !== data.revision)
   const set = (change: Partial<RequestLimitsInput>) => { if (values) { setDraft({ ...values, ...change }); save.reset() } }
   const submit = (event: FormEvent) => { event.preventDefault(); if (values && !stale) save.mutate(values) }
@@ -34,15 +48,23 @@ export function RequestLimitsPanel({ users, active = true }: { active?: boolean;
       </div>
       <div className="request-limits__subheading"><h3>用户独立上限</h3><Button variant="secondary" disabled={save.isPending} onClick={() => set({ userOverrides: [...values.userOverrides, { userId: 0, maxMiB: values.defaultMaxMiB }] })}>添加用户</Button></div>
       {!values.userOverrides.length && <p className="request-limits__empty">所有用户当前使用默认上限。</p>}
-      {values.userOverrides.map((row, index) => {
-        const user = users.find(u => u.id === row.userId)
-        const options = users.filter(u => u.status === 'active' && !values.userOverrides.some((other, i) => i !== index && other.userId === u.id)).map(u => ({ value: u.id, label: `${u.username || u.email} · ${u.email} · #${u.id}` }))
-        return <div className="request-limits__row" key={index}>
-          <label className="field"><span>用户 {index + 1}</span><OpsSelect inputId={`request-user-${index}`} aria-label={`用户 ${index + 1}`} className="select-control" options={options} value={row.userId ? { value: row.userId, label: user ? `${user.username || user.email} · ${user.email} · #${user.id}` : `用户 #${row.userId}` } : null} onChange={option => set({ userOverrides: values.userOverrides.map((v,i) => i === index ? { ...v, userId: option?.value ?? 0 } : v) })} placeholder="选择 Sub2API 用户" isDisabled={save.isPending} /></label>
+      {values.userOverrides.map((row, index) => (
+        <div className="request-limits__row" key={index}>
+          <label className="field">
+            <span>用户 {index + 1}</span>
+            <OpsSelect<UserChoice>
+              inputId={`request-user-${index}`} aria-label={`用户 ${index + 1}`} className="select-control"
+              options={choices}
+              filterOption={(option, input) => (option.data.value === row.userId || !assigned.has(option.data.value)) && matchesUser(option, input)}
+              value={row.userId ? byId.get(row.userId) ?? { value: row.userId, label: `用户 #${row.userId}` } : null}
+              onChange={option => set({ userOverrides: values.userOverrides.map((v, i) => i === index ? { ...v, userId: option?.value ?? 0 } : v) })}
+              placeholder="选择 Sub2API 用户" isDisabled={save.isPending}
+            />
+          </label>
           <label className="field"><span>请求上限（MiB）</span><GlassInput aria-label={`用户 ${row.userId || index + 1} 的请求上限（MiB）`} type="number" min={1} max={100} step={1} required value={Number.isNaN(row.maxMiB) ? '' : row.maxMiB} onChange={e => set({ userOverrides: values.userOverrides.map((v,i) => i === index ? { ...v, maxMiB: e.target.valueAsNumber } : v) })} /></label>
           <Button variant="quiet" aria-label={`移除用户 ${row.userId || index + 1} 的独立上限`} disabled={save.isPending} onClick={() => set({ userOverrides: values.userOverrides.filter((_,i) => i !== index) })}>移除</Button>
         </div>
-      })}
+      ))}
       <p className="request-limits__hint">大额用户的 WebSocket 连接会占用一个大请求通道，断开后释放。仅修改该用户的大小上限或大请求通道归属时，已有连接在下一次输入时重连。</p>
       {stale && <p className="form-error" role="alert">服务器策略已变化，请重新载入后保存。</p>}
       {save.error && <p className="form-error" role="alert">{save.error.message}</p>}

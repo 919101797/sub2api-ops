@@ -136,3 +136,34 @@ it('场景-011-11：逐点查看曲线，断档不连线，分清缺值与零', 
   expect(memory.querySelectorAll('.resource-chart__point')).toHaveLength(1)
   expect(api.resources).toHaveBeenCalledOnce()
 })
+
+it('场景-011-11a：修改查询草稿、打开参数不重新扫描历史，切换容器只更新该曲线', async () => {
+  const readDisk = vi.fn(() => 5)
+  const readContainer = vi.fn(() => 1048576)
+  const points = Array.from({ length: 480 }, (_, i) => {
+    const at = new Date(1800000000000 + i * 60000).toISOString()
+    return {
+      at, lastAt: at, gap: false, availableBytes: 1, swapUsedBytes: 0, swapInBytesPerSecond: 0,
+      swapOutBytesPerSecond: 0, get diskAwaitMs() { return readDisk() },
+      containers: { sub2api: 0, get database() { return readContainer() } },
+    }
+  })
+  vi.mocked(api.resources).mockResolvedValue({
+    generatedAt: new Date().toISOString(), firstRecordedAt: null, sampleIntervalSeconds: 15,
+    retentionDays: 7, bucketSeconds: 60, sampleCount: points.length, stale: false, latest: null, points,
+  })
+  render(<QueryClientProvider client={new QueryClient()}><ResourcesPage /></QueryClientProvider>)
+  await screen.findByRole('slider', { name: 'sub2api' })
+  readDisk.mockClear()
+  readContainer.mockClear()
+  fireEvent.change(screen.getByLabelText('开始时间'), { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: '运行参数' }))
+  expect(readContainer).not.toHaveBeenCalled()
+  expect(readDisk).not.toHaveBeenCalled()
+  fireEvent.keyDown(screen.getByRole('combobox', { name: '查看容器曲线' }), { key: 'ArrowDown' })
+  fireEvent.click(screen.getByRole('option', { name: 'database' }))
+  expect(screen.getByRole('slider', { name: 'database' })).toHaveAttribute('aria-valuetext', expect.stringContaining('1.0 MiB'))
+  expect(readContainer).toHaveBeenCalledTimes(points.length)
+  expect(readDisk).not.toHaveBeenCalled()
+  expect(api.resources).toHaveBeenCalledOnce()
+})

@@ -1,6 +1,6 @@
 import { GlassLayer, GlassPopover } from '@liquid-glass/react'
 import { SelectionRail } from '../components/SelectionRail'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, TriangleAlert, X } from 'lucide-react'
 import type { MultiValue, SingleValue } from 'react-select'
@@ -51,16 +51,16 @@ function statusFilterLabel(selected: PromptRiskStatus[]): string {
   return `已选 ${selected.length} 项`
 }
 
+const localMinute = new Intl.DateTimeFormat('zh-CN', {
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+const timelineTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+const timelineDay = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit' })
+const sessionDay = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })
+
 function localDateTimeLabel(value: string): string {
   const date = new Date(value)
-  if (!Number.isFinite(date.getTime())) return value
-  return new Intl.DateTimeFormat('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(date)
+  return Number.isFinite(date.getTime()) ? localMinute.format(date) : value
 }
 
 function riskPresentation(status: PromptRiskStatus): { label: string; tone: 'healthy' | 'warning' | 'danger' | 'neutral' } {
@@ -110,10 +110,7 @@ function localDateKey(value: string): string {
 }
 
 function timelineLabel(value: string, showTime: boolean): string {
-  const date = new Date(value)
-  return new Intl.DateTimeFormat('zh-CN', showTime
-    ? { hour: '2-digit', minute: '2-digit', hour12: false }
-    : { month: '2-digit', day: '2-digit' }).format(date)
+  return (showTime ? timelineTime : timelineDay).format(new Date(value))
 }
 
 function timelinePlot(values: number[], ceiling: number): Array<{ x: number; y: number }> {
@@ -146,7 +143,7 @@ function PromptRecordBody({ record, onOpenSession }: {
   record: PromptAuditRecordSummary
   onOpenSession?: (fingerprint: string) => void
 }) {
-  const detail = useQuery({ queryKey: ['prompt-detail', record.id], queryFn: () => api.promptDetail(record.id) })
+  const detail = useQuery({ queryKey: ['prompt-detail', record.id], queryFn: () => api.promptDetail(record.id), gcTime: 0 })
   const risk = riskPresentation(record.riskStatus)
   return <>
     <div className="prompt-drawer__identity">
@@ -243,21 +240,23 @@ function PromptSessionDrawer({ fingerprint, onClose }: {
   const [selectedRecord, setSelectedRecord] = useState<PromptAuditRecordSummary | null>(null)
   const session = useInfiniteQuery({
     queryKey: ['prompt-session', fingerprint],
+    gcTime: 0,
     initialPageParam: undefined as string | undefined,
     queryFn: ({pageParam}) => api.promptSession(fingerprint, pageParam),
     getNextPageParam: page => page.nextCursor,
   })
   const data = session.data?.pages[0]
-  const loaded = session.data?.pages.flatMap(page => page.items) ?? []
-  const filteredItems = loaded.filter((record) => {
+  const loaded = useMemo(() => session.data?.pages.flatMap(page => page.items) ?? [], [session.data])
+  const filteredItems = useMemo(() => loaded.filter((record) => {
     if (!sessionCategoryMatches(record, category)) return false
+    if (!startDate && !endDate) return true
     const date = localDateKey(record.capturedAt)
     return (!startDate || date >= startDate) && (!endDate || date <= endDate)
-  })
-  const categoryCounts = new Map(sessionCategories.map((item) => [
+  }), [loaded, category, startDate, endDate])
+  const categoryCounts = useMemo(() => new Map(sessionCategories.map((item) => [
     item.value,
-    loaded.filter((record) => sessionCategoryMatches(record, item.value)).length,
-  ]))
+    loaded.reduce((total, record) => total + Number(sessionCategoryMatches(record, item.value)), 0),
+  ])), [loaded])
   const selectedIndex = selectedRecord ? filteredItems.findIndex((record) => record.id === selectedRecord.id) : -1
   const moveSelectedRecord = (delta: number) => {
     const next = filteredItems[selectedIndex + delta]
@@ -330,7 +329,7 @@ function PromptSessionDrawer({ fingerprint, onClose }: {
                     const date = localDateKey(record.capturedAt)
                     const previousDate = index > 0 ? localDateKey(filteredItems[index - 1]!.capturedAt) : ''
                     return <Fragment key={record.id}>
-                      {date !== previousDate && <div className="prompt-session-date">{new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' }).format(new Date(record.capturedAt))}</div>}
+                      {date !== previousDate && <div className="prompt-session-date">{sessionDay.format(new Date(record.capturedAt))}</div>}
                       <button type="button" className={selectedRecord?.id === record.id ? 'active' : ''} onClick={() => setSelectedRecord(record)}>
                         <i aria-hidden="true" />
                         <span className="prompt-session-timeline__index">{String(index + 1).padStart(2, '0')}</span>
@@ -395,7 +394,7 @@ export function InputHealthPage({ retention }: { retention: ServiceConfig['promp
   const [selectedStatuses, setSelectedStatuses] = useState<PromptRiskStatus[]>(allStatuses)
   const [userId, setUserId] = useState<number | null>(null)
   const [groupId, setGroupId] = useState<number | null>(null)
-  const [searchDraft, setSearchDraft] = useState('')
+  const searchDraft = useRef<HTMLInputElement>(null)
   const [startAtDraft, setStartAtDraft] = useState('')
   const [endAtDraft, setEndAtDraft] = useState('')
   const [startAt, setStartAt] = useState<string | null>(null)
@@ -422,6 +421,8 @@ export function InputHealthPage({ retention }: { retention: ServiceConfig['promp
     queryKey: ['prompts', range, appliedFilters, page, queryRevision],
     queryFn: () => api.prompts({ range, ...appliedFilters, page }),
     placeholderData: keepPreviousData,
+    gcTime: 0,
+    retry: false,
   })
   const filterOptions = useQuery({
     queryKey: ['prompt-filter-options'],
@@ -438,9 +439,6 @@ export function InputHealthPage({ retention }: { retention: ServiceConfig['promp
     onError: () => setActionNotice(null),
   })
   const data = prompts.data
-  useEffect(() => {
-    if (data && !prompts.isPlaceholderData && data.page !== page) setPage(data.page)
-  }, [data, page, prompts.isPlaceholderData])
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / (data?.pageSize ?? 30)))
   const customDuration = appliedFilters.startAt && appliedFilters.endAt
     ? Date.parse(appliedFilters.endAt) - Date.parse(appliedFilters.startAt)
@@ -453,14 +451,14 @@ export function InputHealthPage({ retention }: { retention: ServiceConfig['promp
   const flaggedPoints = timelinePlot(timeline.map((point) => point.flagged), timelineCeiling)
   const notRequiredPoints = timelinePlot(timeline.map((point) => point.notRequired), timelineCeiling)
   const timelineLabelStep = Math.max(1, Math.ceil(timeline.length / 5))
-  const userOptions: Array<FilterOption<number>> = (filterOptions.data?.users ?? []).map((user) => ({
+  const userOptions = useMemo<Array<FilterOption<number>>>(() => (filterOptions.data?.users ?? []).map((user) => ({
     value: user.id,
     label: `${user.email} · ID ${user.id}`,
-  }))
-  const groupOptions: Array<FilterOption<number>> = (filterOptions.data?.groups ?? []).map((group) => ({
+  })), [filterOptions.data?.users])
+  const groupOptions = useMemo<Array<FilterOption<number>>>(() => (filterOptions.data?.groups ?? []).map((group) => ({
     value: group.id,
     label: `#${group.id} · ${group.name}`,
-  }))
+  })), [filterOptions.data?.groups])
   const selectedStatusOptions = statusOptions.filter((option) => selectedStatuses.includes(option.value))
   const timeRangeLabel = startAt && endAt
     ? `${localDateTimeLabel(startAt)} — ${localDateTimeLabel(endAt)}`
@@ -511,7 +509,7 @@ export function InputHealthPage({ retention }: { retention: ServiceConfig['promp
       statuses: selectedStatuses,
       userId,
       groupId,
-      search: searchDraft.trim(),
+      search: searchDraft.current?.value.trim() ?? '',
       startAt,
       endAt,
     })
@@ -557,7 +555,7 @@ export function InputHealthPage({ retention }: { retention: ServiceConfig['promp
         {prompts.error && data && <div className="stale-data-notice" role="alert">查询失败，保留上次查询结果。<Button variant="quiet" onClick={() => void prompts.refetch()}>重试</Button></div>}
         {prompts.error && !data ? <div className="prompt-page-error"><ErrorPanel message={prompts.error.message} onRetry={() => void prompts.refetch()} /></div> : (
           <>
-            <section className="prompt-stat-card" aria-label="提示词审计摘要" aria-busy={prompts.isPending}>
+            <section className="prompt-stat-card" aria-label="提示词审计摘要" aria-busy={prompts.isFetching}>
               <article><div className="prompt-stat__copy"><span>时段记录数</span><strong>{data?.totals.records.toLocaleString('zh-CN') ?? '—'}</strong><small>其中 {data?.totals.reviewed ?? '—'} 条需要审核</small></div></article>
               <article><div className="prompt-stat__copy"><span>风险命中</span><strong>{data?.totals.flagged.toLocaleString('zh-CN') ?? '—'}</strong></div></article>
               <article><div className="prompt-stat__copy"><span>无需审核</span><strong>{data?.totals.notRequired.toLocaleString('zh-CN') ?? '—'}</strong></div></article>
@@ -597,7 +595,7 @@ export function InputHealthPage({ retention }: { retention: ServiceConfig['promp
                       (index % timelineLabelStep === 0 || index === timeline.length - 1) && <span key={point.bucket} style={{ left: `${timeline.length <= 1 ? 50 : index / (timeline.length - 1) * 100}%` }}>{point.label}</span>
                     ))}</div>
                     <div className="prompt-native-chart__legend"><span><i />正常</span><span><i />风险</span><span><i />无需审核</span><span><i />待审核</span></div>
-                  </div> : <div className="prompt-chart__empty"><span>当前时间范围还没有内容记录</span></div>}
+                  </div> : <div className="prompt-chart__empty"><span>{prompts.isFetching ? '正在加载趋势' : '当前时间范围还没有内容记录'}</span></div>}
                 </div>
                 <div className="prompt-risk-readout">
                   <p>风险命中占比</p>
@@ -611,124 +609,131 @@ export function InputHealthPage({ retention }: { retention: ServiceConfig['promp
               </div>
             </section>
 
-            <section className="prompt-records">
-              <header className="prompt-records__toolbar">
-                <h2>审核与续跑记录</h2>
-                <form className="prompt-search-row" onSubmit={event => {
-                  event.preventDefault()
-                  if (!prompts.isFetching) applyFilters()
-                }}>
-                  <GlassInput search className="prompt-search"
-                    value={searchDraft}
-                    onChange={event => setSearchDraft(event.target.value)}
-                    placeholder="搜索审计记录"
-                    aria-label="搜索审计记录"
-                  />
-                  <Button type="submit" busy={prompts.isFetching} aria-label="查询审计记录">查询</Button>
-                </form>
-              </header>
-              <div className="prompt-filters" aria-label="审计记录过滤条件">
-                <label><span>审核状态</span><OpsSelect<FilterOption<PromptRiskStatus>, true>
-                  className="prompt-filter-select"
-                  value={selectedStatusOptions}
-                  options={statusOptions}
-                  onChange={selectStatuses}
-                  isMulti
-                  isSearchable
-                  closeMenuOnSelect={false}
-                  blurInputOnSelect={false}
-                  hideSelectedOptions={false}
-                  controlShouldRenderValue={false}
-                  placeholder={statusFilterLabel(selectedStatuses)}
-                  noOptionsMessage={() => '没有匹配状态'}
-                  aria-label="按审核状态过滤"
-                /></label>
-                <label><span>用户</span><OpsSelect<FilterOption<number>, false>
-                  className="prompt-filter-select"
-                  classNames={{ menu: () => 'user-filter-options' }}
-                  value={userOptions.find((option) => option.value === userId) ?? null}
-                  options={userOptions}
-                  onChange={(option: SingleValue<FilterOption<number>>) => setUserId(option?.value ?? null)}
-                  isSearchable
-                  isClearable
-                  isLoading={filterOptions.isLoading}
-                  placeholder="全部用户"
-                  noOptionsMessage={() => '没有匹配用户'}
-                  loadingMessage={() => '正在读取用户…'}
-                  aria-label="按用户过滤"
-                /></label>
-                <label><span>分组</span><OpsSelect<FilterOption<number>, false>
-                  className="prompt-filter-select"
-                  value={groupOptions.find((option) => option.value === groupId) ?? null}
-                  options={groupOptions}
-                  onChange={(option: SingleValue<FilterOption<number>>) => setGroupId(option?.value ?? null)}
-                  isSearchable
-                  isClearable
-                  isLoading={filterOptions.isLoading}
-                  placeholder="全部分组"
-                  noOptionsMessage={() => '没有匹配分组'}
-                  loadingMessage={() => '正在读取分组…'}
-                  aria-label="按分组过滤"
-                /></label>
-                <div className="prompt-time-range" ref={timeRangeRef}>
-                  <span>日期时间范围</span>
-                  <Button
-                    variant="quiet"
-                    className={`prompt-time-range__trigger${startAt && endAt ? ' prompt-time-range__trigger--active' : ''}`}
-                    aria-haspopup="dialog"
-                    aria-expanded={timeRangeOpen}
-                    onClick={() => setTimeRangeOpen((value) => !value)}
-                  >
-                    <span>{timeRangeLabel}</span>
-                    <ChevronDown size={14} aria-hidden="true" />
-                  </Button>
-                  {timeRangeOpen && <GlassPopover className="prompt-time-range__popover" aria-label="选择日期时间范围" onDismiss={() => setTimeRangeOpen(false)}>
-                    <header><strong>精确时间范围</strong><span>按当前浏览器时区选择</span></header>
-                    <div className="prompt-time-range__fields">
-                      <label className="prompt-time-field"><span>开始日期时间</span><GlassInput
-                        type="datetime-local"
-                        step="60"
-                        value={startAtDraft}
-                        max={endAtDraft || undefined}
-                        onChange={(event) => { setStartAtDraft(event.target.value); setTimeError(null) }}
-                        aria-label="开始日期时间"
-                      /></label>
-                      <label className="prompt-time-field"><span>结束日期时间</span><GlassInput
-                        type="datetime-local"
-                        step="60"
-                        value={endAtDraft}
-                        min={startAtDraft || undefined}
-                        onChange={(event) => { setEndAtDraft(event.target.value); setTimeError(null) }}
-                        aria-label="结束日期时间"
-                      /></label>
-                    </div>
-                    {timeError && <div className="prompt-time-range__error" role="alert">{timeError}</div>}
-                    <footer>
-                      <Button type="button" variant="quiet" disabled={!startAtDraft && !endAtDraft && !startAt && !endAt} onClick={clearCustomTime}>清除范围</Button>
-                      <Button type="button" onClick={() => { if (applyCustomTime()) setTimeRangeOpen(false) }}>确认时间</Button>
-                    </footer>
-                  </GlassPopover>}
-                </div>
-              </div>
-              {filterOptions.error && <div className="form-error prompt-action-error" role="alert">无法读取 sub2api 用户与分组：{filterOptions.error.message}</div>}
-              {actionNotice && <div className="prompt-action-notice" role="status">{actionNotice}</div>}
-              {unban.error && <div className="form-error prompt-action-error" role="alert">解封失败：{unban.error.message}</div>}
-              <div className="prompt-list" data-no-swipe aria-busy={prompts.isFetching}>
-                <div className="prompt-list__head"><span>用户 / 分组</span><span>内容摘要</span><span>会话统计</span><span>模型 / 时间</span><span>状态</span><span>操作</span></div>
-                {(data?.items ?? []).map((record) => <PromptRow
-                  key={record.id}
-                  record={record}
-                  onOpen={() => setSelected(record)}
-                  onOpenSession={(fingerprint) => setSelectedSession(fingerprint)}
-                  onUnban={() => confirmUnban(record)}
-                  unbanning={unban.isPending && unban.variables?.targetUserId === record.userId}
-                />)}
-                {!prompts.isPending && (data?.items.length ?? 0) === 0 && <div className="prompt-list__empty"><strong>没有匹配的审计记录</strong></div>}
-              </div>
-              <footer className="prompt-pagination"><span>筛选后共 {data?.total ?? 0} 条 · 第 {page} / {pages} 页</span><div><Button variant="secondary" disabled={page <= 1 || prompts.isFetching} onClick={() => setPage((value) => value - 1)}>上一页</Button><Button variant="secondary" disabled={page >= pages || prompts.isFetching} onClick={() => setPage((value) => value + 1)}>下一页</Button></div></footer>
-            </section>
           </>
         )}
+
+        <section className="prompt-records">
+          <header className="prompt-records__toolbar">
+            <h2>审核与续跑记录</h2>
+            <form className="prompt-search-row" onSubmit={event => {
+              event.preventDefault()
+              if (!prompts.isFetching) applyFilters()
+            }}>
+              <GlassInput search className="prompt-search"
+                ref={searchDraft}
+                placeholder="搜索审计记录"
+                aria-label="搜索审计记录"
+              />
+              <Button type="submit" busy={prompts.isFetching} aria-label="查询审计记录">查询</Button>
+            </form>
+          </header>
+          <div className="prompt-filters" aria-label="审计记录过滤条件">
+            <label><span>审核状态</span><OpsSelect<FilterOption<PromptRiskStatus>, true>
+              className="prompt-filter-select"
+              value={selectedStatusOptions}
+              options={statusOptions}
+              onChange={selectStatuses}
+              isMulti
+              isSearchable
+              closeMenuOnSelect={false}
+              blurInputOnSelect={false}
+              hideSelectedOptions={false}
+              controlShouldRenderValue={false}
+              placeholder={statusFilterLabel(selectedStatuses)}
+              noOptionsMessage={() => '没有匹配状态'}
+              aria-label="按审核状态过滤"
+            /></label>
+            <label><span>用户</span><OpsSelect<FilterOption<number>, false>
+              className="prompt-filter-select"
+              classNames={{ menu: () => 'user-filter-options' }}
+              value={userOptions.find((option) => option.value === userId) ?? null}
+              options={userOptions}
+              onChange={(option: SingleValue<FilterOption<number>>) => setUserId(option?.value ?? null)}
+              isSearchable
+              isClearable
+              isLoading={filterOptions.isLoading}
+              placeholder="全部用户"
+              noOptionsMessage={() => '没有匹配用户'}
+              loadingMessage={() => '正在读取用户…'}
+              aria-label="按用户过滤"
+            /></label>
+            <label><span>分组</span><OpsSelect<FilterOption<number>, false>
+              className="prompt-filter-select"
+              value={groupOptions.find((option) => option.value === groupId) ?? null}
+              options={groupOptions}
+              onChange={(option: SingleValue<FilterOption<number>>) => setGroupId(option?.value ?? null)}
+              isSearchable
+              isClearable
+              isLoading={filterOptions.isLoading}
+              placeholder="全部分组"
+              noOptionsMessage={() => '没有匹配分组'}
+              loadingMessage={() => '正在读取分组…'}
+              aria-label="按分组过滤"
+            /></label>
+            <div className="prompt-time-range" ref={timeRangeRef}>
+              <span>日期时间范围</span>
+              <Button
+                variant="quiet"
+                className={`prompt-time-range__trigger${startAt && endAt ? ' prompt-time-range__trigger--active' : ''}`}
+                aria-haspopup="dialog"
+                aria-expanded={timeRangeOpen}
+                onClick={() => setTimeRangeOpen((value) => !value)}
+              >
+                <span>{timeRangeLabel}</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </Button>
+              {timeRangeOpen && <GlassPopover className="prompt-time-range__popover" aria-label="选择日期时间范围" onDismiss={() => setTimeRangeOpen(false)}>
+                <header><strong>精确时间范围</strong><span>按当前浏览器时区选择</span></header>
+                <div className="prompt-time-range__fields">
+                  <label className="prompt-time-field"><span>开始日期时间</span><GlassInput
+                    type="datetime-local"
+                    step="60"
+                    value={startAtDraft}
+                    max={endAtDraft || undefined}
+                    onChange={(event) => { setStartAtDraft(event.target.value); setTimeError(null) }}
+                    aria-label="开始日期时间"
+                  /></label>
+                  <label className="prompt-time-field"><span>结束日期时间</span><GlassInput
+                    type="datetime-local"
+                    step="60"
+                    value={endAtDraft}
+                    min={startAtDraft || undefined}
+                    onChange={(event) => { setEndAtDraft(event.target.value); setTimeError(null) }}
+                    aria-label="结束日期时间"
+                  /></label>
+                </div>
+                {timeError && <div className="prompt-time-range__error" role="alert">{timeError}</div>}
+                <footer>
+                  <Button type="button" variant="quiet" disabled={!startAtDraft && !endAtDraft && !startAt && !endAt} onClick={clearCustomTime}>清除范围</Button>
+                  <Button type="button" onClick={() => { if (applyCustomTime()) setTimeRangeOpen(false) }}>确认时间</Button>
+                </footer>
+              </GlassPopover>}
+            </div>
+          </div>
+          {filterOptions.error && <div className="form-error prompt-action-error" role="alert">无法读取 sub2api 用户与分组：{filterOptions.error.message}</div>}
+          {actionNotice && <div className="prompt-action-notice" role="status">{actionNotice}</div>}
+          {unban.error && <div className="form-error prompt-action-error" role="alert">解封失败：{unban.error.message}</div>}
+          {(data || !prompts.error) && <div className="prompt-list" data-no-swipe aria-busy={prompts.isFetching}>
+            <div className="prompt-list__head"><span>用户 / 分组</span><span>内容摘要</span><span>会话统计</span><span>模型 / 时间</span><span>状态</span><span>操作</span></div>
+            {(data?.items ?? []).map((record) => <PromptRow
+              key={record.id}
+              record={record}
+              onOpen={() => setSelected(record)}
+              onOpenSession={(fingerprint) => setSelectedSession(fingerprint)}
+              onUnban={() => confirmUnban(record)}
+              unbanning={unban.isPending && unban.variables?.targetUserId === record.userId}
+            />)}
+            {prompts.isFetching && !data?.items.length && <div className="prompt-list__empty" role="status">正在查询审计记录</div>}
+            {!prompts.isFetching && data?.items.length === 0 && <div className="prompt-list__empty"><strong>没有匹配的审计记录</strong></div>}
+          </div>}
+          {data && <footer className="prompt-pagination">
+            <span>{prompts.isFetching ? '正在更新分页…' : `筛选后共 ${data.total} 条 · 第 ${data.page} / ${pages} 页`}</span>
+            <div>
+              <Button variant="secondary" disabled={data.page <= 1 || prompts.isFetching} onClick={() => setPage(data.page - 1)}>上一页</Button>
+              <Button variant="secondary" disabled={data.page >= pages || prompts.isFetching} onClick={() => setPage(data.page + 1)}>下一页</Button>
+            </div>
+          </footer>}
+        </section>
         {unbanTarget && <ConfirmDialog title="解除风控封禁" message={`确认解除 ${unbanTarget.userEmail || `用户 #${unbanTarget.userId}`} 的风控封禁？解封后该用户可恢复访问。`} confirmLabel="确认解封" busy={unban.isPending} {...(unban.error ? { error: unban.error.message } : {})} onClose={() => setUnbanTarget(null)} onConfirm={() => { if (unbanTarget.userId !== null && !unban.isPending) { setActionNotice(null); unban.mutate({ targetUserId: unbanTarget.userId, email: unbanTarget.userEmail }) } }} />}
         {selected && <PromptDrawer
           record={selected}

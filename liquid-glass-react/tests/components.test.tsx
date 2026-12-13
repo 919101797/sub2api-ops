@@ -1,6 +1,7 @@
 import { createRef } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import '../style.css'
 import {
   type GlassHandle,
   GlassProvider,
@@ -31,6 +32,22 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+it('LG-03c 单指拖动归轨道，双指缩放归浏览器', () => {
+  const items = ['一', '二'].map((label) => ({ value: label, label }))
+  const { container } = render(
+    <>
+      <GlassTabBar items={items} value="一" onChange={vi.fn()} />
+      <GlassSegmentedControl items={items} value="一" onChange={vi.fn()} />
+      <GlassSwitch checked onCheckedChange={vi.fn()} />
+      <GlassSlider value={50} onValueChange={vi.fn()} />
+    </>,
+  )
+  const targets = container.querySelectorAll('.lg-tab-bar, .lg-knob, button, input')
+  expect(targets).toHaveLength(10)
+  for (const target of targets) {
+    expect(getComputedStyle(target).getPropertyValue('touch-action')).toBe('pinch-zoom')
+  }
 })
 it.each([
   { name: '主导航', Rail: GlassTabBar },

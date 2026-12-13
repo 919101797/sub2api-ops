@@ -12,6 +12,23 @@ import { loadConfig } from './config.js'
 import { AutomationEngine } from './automation/engine.js'
 import { Sub2ApiClient } from './sub2api-client.js'
 
+it('场景-006-08b：查询超时明确返回 504，不把数据库原始错误传给浏览器', async () => {
+  const app = Fastify()
+  const list = vi.fn().mockRejectedValue(Object.assign(new Error('internal query'), { code: '57014' }))
+  await registerRoutes(app, {
+    env: { COOKIE_PATH: '/ops' }, auth: { requireAdmin: async () => {} }, promptAuditRepository: { list },
+  } as unknown as Parameters<typeof registerRoutes>[1])
+  try {
+    const reply = await app.inject({ method: 'POST', url: '/ops/api/prompts/query', payload: {} })
+    expect(reply.statusCode).toBe(504)
+    expect(reply.json().error).toContain('查询超时')
+    expect(reply.body).not.toContain('internal query')
+    expect(list).toHaveBeenCalledOnce()
+  } finally {
+    await app.close()
+  }
+})
+
 it('场景-008-72：玻璃贴图只需图片来源，Worker 保持同源', async () => {
   const app = Fastify()
   await registerSecurityHeaders(app)
@@ -43,10 +60,11 @@ it('场景-004-13/16、006-22、008-45/46：验证修订、保存顺序、任务
   const config = await loadConfig(fileURLToPath(new URL('../config.example.json',import.meta.url)))
   const save = vi.fn(async()=>{})
   const cleanup = vi.fn(async()=>{})
+  const invalidateListReads = vi.fn()
   const engine = new AutomationEngine(structuredClone(config),client,store,async()=>[],save)
   await engine.initialize()
   const deps = {env:{COOKIE_PATH:'/ops'},client,store,engine,startedAt:new Date().toISOString(),auditStats:()=>({}),
-    promptAuditRepository:{configureRetention:cleanup},auth:{requireAdmin:async()=>{},sessionUser:()=>({email:'operator@example.test'})}}
+    promptAuditRepository:{configureRetention:cleanup, invalidateListReads},auth:{requireAdmin:async()=>{},sessionUser:()=>({email:'operator@example.test'})}}
   await registerRoutes(app,deps as unknown as Parameters<typeof registerRoutes>[1])
   const post = (path:string, payload:object) => app.inject({url:'/ops/api/'+path,method:'POST',payload})
   const put = (revision:string) => app.inject({url:'/ops/api/config',method:'PUT',payload:config,headers:{'if-match':revision}})
@@ -70,6 +88,7 @@ it('场景-004-13/16、006-22、008-45/46：验证修订、保存顺序、任务
     vi.spyOn(engine,'tryRun').mockReturnValue(false)
     expect((await post('run',{kind:'capacity'})).statusCode).toBe(409)
     expect((await post('prompts/users/42/unban',{})).statusCode).toBe(200)
+    expect(invalidateListReads).toHaveBeenCalledOnce()
     unban.mockRejectedValueOnce(new Error('upstream'))
     expect((await post('prompts/users/42/unban',{})).statusCode).toBe(500)
     const events=store.snapshot().events.filter(item=>item.category==='prompt_audit')

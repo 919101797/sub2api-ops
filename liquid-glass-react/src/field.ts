@@ -31,15 +31,29 @@ function pixels(w: number, h: number, r: number, m: Material, moving: boolean, r
   const ctx = encoder.getContext('2d')!
   const frame = ctx.createImageData(cw, ch)
   const data = frame.data
-  for (let j = 0; j < ch; j++)
-    for (let i = 0; i < cw; i++) {
-      const p = ray(((i + 0.5) / cw - 0.5) * w, ((j + 0.5) / ch - 0.5) * h, w, h, m, moving, r)
-      const k = (j * cw + i) * 4
-      data[k] = 128 + (255 * p.x) / range
-      data[k + 1] = 128 + (255 * p.y) / range
-      data[k + 2] = 128 + (255 * p.mirror) / range
-      data[k + 3] = 255
+  function write(k: number, dx: number, dy: number, mirror: number) {
+    data[k] = 128 + dx
+    data[k + 1] = 128 + dy
+    data[k + 2] = 128 + mirror
+    data[k + 3] = 255
+  }
+  // 曲面对两轴对称。先反转浮点位移再量化，避免饱和与舍入改变另一侧的颜色。
+  for (let j = 0; j < ch / 2; j++) {
+    const top = j * cw
+    const bottom = (ch - j - 1) * cw
+    const y = ((j + 0.5) / ch - 0.5) * h
+    for (let i = 0; i < cw / 2; i++) {
+      const p = ray(((i + 0.5) / cw - 0.5) * w, y, w, h, m, moving, r)
+      const dx = (255 * p.x) / range
+      const dy = (255 * p.y) / range
+      const mirror = (255 * p.mirror) / range
+      const right = cw - i - 1
+      write((top + i) * 4, dx, dy, mirror)
+      write((top + right) * 4, -dx, dy, mirror)
+      write((bottom + i) * 4, dx, -dy, -mirror)
+      write((bottom + right) * 4, -dx, -dy, -mirror)
     }
+  }
   ctx.putImageData(frame, 0, 0)
   const url = encoder.toDataURL()
   if (fields.size >= 28) fields.delete(fields.keys().next().value!)

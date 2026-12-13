@@ -3,7 +3,7 @@ import { Button } from './ui'
 import { SelectionRail } from './SelectionRail'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown } from 'lucide-react'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 
 import type {
   AccountAnalyticsResponse,
@@ -58,23 +58,20 @@ function cycleLabel(cycle: ResetCycleSummary, index: number): string {
   return `上 ${index} 个重置周期`
 }
 
-function compactNumber(value: number): string {
-  return new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 }).format(value)
-}
-
-function exactNumber(value: number): string {
-  return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 }).format(value)
-}
+const compactNumber = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 }).format
+const exactNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 }).format
+const seconds = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format
+const tokensPerSecond = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format
 
 function duration(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return '—'
   if (value < 1_000) return `${Math.round(value)} ms`
-  return `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format(value / 1_000)} s`
+  return `${seconds(value / 1_000)} s`
 }
 
 function tps(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return '—'
-  return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 }).format(value)
+  return tokensPerSecond(value)
 }
 
 function RequestMix({ types }: { types: RequestTypeBreakdown }) {
@@ -95,8 +92,9 @@ function RequestMix({ types }: { types: RequestTypeBreakdown }) {
 }
 
 function UserAnalytics({ user, initiallyOpen }: { user: AccountUserAnalytics; initiallyOpen: boolean }) {
+  const [expanded, setExpanded] = useState(initiallyOpen)
   return (
-    <details className="user-analytics" open={initiallyOpen}>
+    <details className="user-analytics" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
       <summary>
         <span className="user-analytics__identity">
           <span><strong>{user.email}</strong><small>{user.username || '未设置用户名'} · 用户 #{user.userId}</small></span>
@@ -107,7 +105,7 @@ function UserAnalytics({ user, initiallyOpen }: { user: AccountUserAnalytics; in
         <span className="user-analytics__metric"><small>缓存命中</small><strong>{percent(user.cacheHitRate)}</strong></span>
         <ChevronDown className="user-analytics__chevron" size={16} aria-hidden="true" />
       </summary>
-      <div className="model-analytics-wrap" data-no-swipe>
+      {expanded && <div className="model-analytics-wrap" data-no-swipe>
         {user.models.length > 0 ? <table className="model-analytics-table">
           <thead>
             <tr>
@@ -137,12 +135,12 @@ function UserAnalytics({ user, initiallyOpen }: { user: AccountUserAnalytics; in
             ))}
           </tbody>
         </table> : <p className="model-analytics-empty">该用户在当前时间范围内没有请求</p>}
-      </div>
+      </div>}
     </details>
   )
 }
 
-function AnalyticsContent({ data }: { data: AccountAnalyticsResponse }) {
+const AnalyticsContent = memo(function AnalyticsContent({ data }: { data: AccountAnalyticsResponse }) {
   if (data.users.length === 0) {
     return (
       <div className="account-analytics__empty">
@@ -170,7 +168,7 @@ function AnalyticsContent({ data }: { data: AccountAnalyticsResponse }) {
       </details>
     </>
   )
-}
+})
 
 export function AccountAnalyticsPanel({ account }: { account: AccountRuntime }) {
   const cycles = cycleOptions(account)

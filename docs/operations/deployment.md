@@ -4,6 +4,10 @@
 
 边界：Sub2API 只用官方镜像；生产机不运行 Node.js、npm 或 Docker 构建；不得覆盖 `.env`、`config.json`、`data/`。
 
+## 3.11.1 审计查询与移动端操作
+
+从 3.11.0 升级无需修改数据库结构或配置。先备份编排并确认审计发件箱与隔离区为空，加载并核对新镜像。仅修改控制台镜像版本，执行 `docker compose up -d --no-build --no-deps --pull never operations-console`，保留中继及现有连接。核对健康状态、自动任务、审计筛选与移动导航。回滚时恢复原编排并用同一命令重建控制台。更早版本请先按下方相应版本完成升级准备。
+
 ## 3.11.0 液态玻璃与额度自动化
 
 从 3.10.10 正式版升级，先完成[准备](#准备)中的数据库、配置目录和 Nginx 检查。备份编排，确认发件箱与隔离区均为空。先切换控制台，核对健康、自动任务和静态资源。中继运行代码及配置与当前版本一致时保留现有连接，其余情况再单独切换中继。回滚只恢复旧镜像与配套编排，不覆盖配置、数据或已执行的额度变更。
@@ -157,15 +161,15 @@ npm ci
 npm run typecheck
 npm test
 npm run build
-docker buildx build --platform linux/amd64 -t sub2api-operations-console:3.11.0 --load .
-docker save sub2api-operations-console:3.11.0 | gzip > sub2api-operations-console-3.11.0-amd64.tar.gz
-scp sub2api-operations-console-3.11.0-amd64.tar.gz root@目标服务器:/tmp/
+docker buildx build --platform linux/amd64 -t sub2api-operations-console:3.11.1 --load .
+docker save sub2api-operations-console:3.11.1 | gzip > sub2api-operations-console-3.11.1-amd64.tar.gz
+scp sub2api-operations-console-3.11.1-amd64.tar.gz root@目标服务器:/tmp/
 ```
 
 ## 服务器启动
 
 ```bash
-gzip -dc /tmp/sub2api-operations-console-3.11.0-amd64.tar.gz | docker load
+gzip -dc /tmp/sub2api-operations-console-3.11.1-amd64.tar.gz | docker load
 cd /opt/sub2api-ops
 sudo ./deploy/install-operations-console.sh --no-build
 ```

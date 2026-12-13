@@ -8,18 +8,17 @@
   text-shadow: 0 1px 4px color-mix(in srgb, var(--canvas) 64%, transparent);
 }
 .navigation.module-bar[data-icons] { --lg-tab-width: clamp(60px, 6.65vw, 90px); }
-.mobile-nav .module-bar[data-icons] { --lg-tab-width: min(78px, (100vw - 49px) / var(--lg-tabs)); }
-/* 浮在正文上方的手机导航在文字下额外衰减滚入的内容，轨道本身与页内标签同色。 */
-.mobile-nav .module-bar::before {
-  content: "";
-  position: absolute; inset: 3px 4px; border-radius: inherit; pointer-events: none;
-  background: color-mix(in srgb, var(--canvas) 61%, transparent);
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
-  mask-image: linear-gradient(transparent, #000 16%, #000 88%, transparent);
-  transition: opacity .15s;
+/* 只在玻璃背面压低滚动正文的对比度，组件的前景轮廓留给折射弧线。 */
+.mobile-nav::before {
+  content: ""; position: absolute; inset: 5px 7px; z-index: -1;
+  border-radius: 999px; pointer-events: none;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
-.mobile-nav .module-bar[data-refracting]::before { opacity: .34; }
+.mobile-nav .module-bar[data-icons] {
+  --lg-tint: color-mix(in srgb, var(--canvas) 56%, transparent);
+  --lg-selection: color-mix(in srgb, var(--action-ink) 16%, transparent);
+}
 .module-bar.lg-tab-bar[data-icons] .lg-tab-face { font-size: 12px; font-weight: 560; gap: 2px; }
 .module-bar .lg-tab-icon { filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--canvas) 55%, transparent)); }
 .button--primary { --button-ink: var(--action-ink); --lg-tint: color-mix(in srgb, var(--action) 16%, transparent); }

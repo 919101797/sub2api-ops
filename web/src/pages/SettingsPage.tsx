@@ -1,6 +1,6 @@
 import { GlassLayer, GlassSwitch as Switch } from '@liquid-glass/react'
 import { SelectionRail } from '../components/SelectionRail'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { MultiValue, SingleValue } from 'react-select'
 import { ChoiceMenu, OpsSelect } from '@/components/OpsSelect'
@@ -35,7 +35,6 @@ interface AccountOption {
 interface GroupOption {
   value: number
   label: string
-  isDisabled?: boolean
 }
 
 interface UserOption {
@@ -69,20 +68,20 @@ function selectedAccountOption(email: string, options: AccountOption[]): Account
   )
 }
 
-function selectedGroupOptions(groupIds: number[], options: GroupOption[]): GroupOption[] {
+function selectedGroupOptions(groupIds: number[], options: Map<number, GroupOption>): GroupOption[] {
   return groupIds.map(
     (groupId) =>
-      options.find((option) => option.value === groupId) ?? {
+      options.get(groupId) ?? {
         value: groupId,
         label: `#${groupId} · 当前配置`,
       },
   )
 }
 
-function selectedUserOptions(userIds: number[], options: UserOption[]): UserOption[] {
+function selectedUserOptions(userIds: number[], options: Map<number, UserOption>): UserOption[] {
   return userIds.map(
     (userId) =>
-      options.find((option) => option.value === userId) ?? {
+      options.get(userId) ?? {
         value: userId,
         label: `#${userId} · 当前配置`,
         status: 'disabled',
@@ -184,21 +183,27 @@ export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
     changeConcurrencySchedule({
       peakWindows: draft.userConcurrencySchedule.peakWindows.filter((_, windowIndex) => windowIndex !== index),
     })
-  const accountOptions: AccountOption[] = (settingsOptions.data?.accounts ?? []).map((account) => ({
+  const accountOptions = useMemo<AccountOption[]>(() => (settingsOptions.data?.accounts ?? []).map((account) => ({
     value: account.email,
     label: `${account.email} · ID ${account.id}${account.status === 'active' ? '' : ` · ${account.status}`}`,
     status: account.status,
-  }))
-  const groupOptions: GroupOption[] = (settingsOptions.data?.groups ?? []).map((group) => ({
+  })), [settingsOptions.data?.accounts])
+  const groupOptions = useMemo<GroupOption[]>(() => (settingsOptions.data?.groups ?? []).map((group) => ({
     value: group.id,
     label: `#${group.id} · ${group.name}${group.weeklyLimitUsd === null ? '' : ` · $${group.weeklyLimitUsd}`}`,
-  }))
-  const userOptions: UserOption[] = (settingsOptions.data?.users ?? []).map((user) => ({
+  })), [settingsOptions.data?.groups])
+  const userOptions = useMemo<UserOption[]>(() => (settingsOptions.data?.users ?? []).map((user) => ({
     value: user.id,
     label: `${user.email} · ${user.username} · ${user.concurrency} 并发 · ${user.rpmLimit === 0 ? 'RPM 不限' : `${user.rpmLimit} RPM`}${user.status === 'active' ? '' : ' · 已停用'}`,
     status: user.status,
-  }))
-  const assignedGroupIds = new Set(draft.accounts.flatMap((account) => account.targetGroupIds))
+  })), [settingsOptions.data?.users])
+  const groupsById = useMemo(() => new Map(groupOptions.map(option => [option.value, option])), [groupOptions])
+  const usersById = useMemo(() => new Map(userOptions.map(option => [option.value, option])), [userOptions])
+  const fixedGroups = new Set(draft.fixedGroupIds)
+  const groupOwners = new Map<number, number>()
+  draft.accounts.forEach((account, index) => {
+    for (const id of account.targetGroupIds) groupOwners.set(id, index)
+  })
   const purgeBeforeIso = purgeBefore ? new Date(purgeBefore).toISOString() : ''
   const dirty = JSON.stringify(draft) !== JSON.stringify(savedConfig)
   useEffect(() => {
@@ -560,20 +565,14 @@ export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
                       <span>目标分组</span>
                       <OpsSelect<GroupOption, true>
                         className="config-select"
-                        value={selectedGroupOptions(account.targetGroupIds, groupOptions)}
-                        options={groupOptions.map((option) => ({
-                          ...option,
-                          isDisabled:
-                            draft.fixedGroupIds.includes(option.value) ||
-                            draft.accounts.some(
-                              (candidate, candidateIndex) =>
-                                candidateIndex !== index && candidate.targetGroupIds.includes(option.value),
-                            ),
-                        }))}
+                        value={selectedGroupOptions(account.targetGroupIds, groupsById)}
+                        options={groupOptions}
                         onChange={(options: MultiValue<GroupOption>) =>
                           changeAccount(index, { targetGroupIds: options.map((option) => option.value) })
                         }
-                        isOptionDisabled={(option) => Boolean(option.isDisabled)}
+                        isOptionDisabled={({ value }) =>
+                          fixedGroups.has(value) || (groupOwners.has(value) && groupOwners.get(value) !== index)
+                        }
                         isLoading={settingsOptions.isLoading}
                         isMulti
                         isSearchable
@@ -775,7 +774,7 @@ export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
                   </span>
                   <OpsSelect<UserOption, true>
                     className="config-select"
-                    value={selectedUserOptions(draft.userConcurrencySchedule.exemptUserIds, userOptions)}
+                    value={selectedUserOptions(draft.userConcurrencySchedule.exemptUserIds, usersById)}
                     options={userOptions}
                     onChange={(options: MultiValue<UserOption>) =>
                       changeConcurrencySchedule({ exemptUserIds: options.map((option) => option.value) })
@@ -942,15 +941,12 @@ export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
                   <span>不写入的分组</span>
                   <OpsSelect<GroupOption, true>
                     className="config-select"
-                    value={selectedGroupOptions(draft.fixedGroupIds, groupOptions)}
-                    options={groupOptions.map((option) => ({
-                      ...option,
-                      isDisabled: assignedGroupIds.has(option.value),
-                    }))}
+                    value={selectedGroupOptions(draft.fixedGroupIds, groupsById)}
+                    options={groupOptions}
                     onChange={(options: MultiValue<GroupOption>) =>
                       setDraft({ ...draft, fixedGroupIds: options.map((option) => option.value) })
                     }
-                    isOptionDisabled={(option) => Boolean(option.isDisabled)}
+                    isOptionDisabled={({ value }) => groupOwners.has(value)}
                     isLoading={settingsOptions.isLoading}
                     isMulti
                     isSearchable

@@ -32,3 +32,22 @@ it('场景-006-11：实际队列满载与写入失败、过期、已存分别计
   await service.close()
   expect(service.stats().http).toMatchObject({queued:0, writing:0, stored:1000, failed:1, dropped:1, skipped:{expired:1}})
 })
+
+it('场景-006-08d：跳过重叠的关联周期，失败后在下一周期恢复', async () => {
+  vi.useFakeTimers()
+  const slow = Promise.withResolvers<number>()
+  const enrich = vi.fn().mockReturnValueOnce(slow.promise).mockResolvedValue(0)
+  const service = new PromptAuditService({ enrich, close: vi.fn() } as unknown as PromptAuditRepository, logger())
+  try {
+    service.start()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(enrich).toHaveBeenCalledOnce()
+    slow.reject(new Error('timeout'))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(enrich).toHaveBeenCalledTimes(2)
+  } finally {
+    slow.resolve(0)
+    await service.close()
+    vi.useRealTimers()
+  }
+})

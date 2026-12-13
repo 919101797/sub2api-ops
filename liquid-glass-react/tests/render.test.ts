@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { createGlassScene, glassStats, paintLens, releaseLens, retainRenderer } from '../src/gpu.js'
+import * as optics from '../src/optics.js'
 import { material, ray } from '../src/optics.js'
 import { createField } from '../src/field.js'
 
@@ -16,6 +17,40 @@ it('上下沿共用一个逆映射，光心不着色，轨道中心比肩部凹�
   for (const y of [-36, -35, -18, 0, 18, 35, 36]) {
     const vector = ray(0, y, 124, 72, { ...material, curvature: 1 }, true)
     expect(Object.values(vector).every(Number.isFinite)).toBe(true)
+  }
+})
+
+it.each([
+  [81, 35, false],
+  [92, 42, true],
+  [71.5, 39.5, true],
+] as const)('位移图 %s × %s，动态 %s 只采样一个象限，编码结果逐字节一致', (w, h, moving) => {
+  const density = moving ? 2 : 1
+  const width = w * density
+  const height = h * density
+  const radius = h / 2
+  const range = Math.max(2, radius * material.thickness * 2.1)
+  const expected = new Uint8ClampedArray(width * height * 4)
+  for (let j = 0; j < height; j++) {
+    for (let i = 0; i < width; i++) {
+      const p = ray(((i + 0.5) / width - 0.5) * w, ((j + 0.5) / height - 0.5) * h, w, h, material, moving, radius)
+      expected.set([128 + (255 * p.x) / range, 128 + (255 * p.y) / range, 128 + (255 * p.mirror) / range, 255],
+        (j * width + i) * 4)
+    }
+  }
+  const actual = new Uint8ClampedArray(expected.length)
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AAAA')
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    createImageData: () => ({ data: actual }),
+    putImageData: vi.fn(),
+  } as unknown as CanvasRenderingContext2D)
+  const sample = vi.spyOn(optics, 'ray')
+  const field = createField(w, h, radius, material, moving)
+  try {
+    expect(actual.findIndex((value, index) => value !== expected[index])).toBe(-1)
+    expect(sample).toHaveBeenCalledTimes(Math.ceil(width / 2) * Math.ceil(height / 2))
+  } finally {
+    field.dispose()
   }
 })
 
@@ -122,6 +157,17 @@ it('两个交互共用上下文，静止不绘制，背景更新合帧，丢失�
     expect(another.hasAttribute('data-lg-backdrop')).toBe(false)
     surface.dispatchEvent(new Event('webglcontextrestored'))
     expect(glassStats.contexts).toBe(1)
+    queue.mockClear()
+    paintLens({ ...frame, lens: another })
+    window.dispatchEvent(new Event('scroll'))
+    expect(queue).toHaveBeenCalledOnce()
+    const { scene: _scene, ...withoutCanvas } = frame
+    paintLens({ ...withoutCanvas, lens: another })
+    queue.mockClear()
+    window.dispatchEvent(new Event('scroll'))
+    expect(queue).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('resize'))
+    expect(queue).toHaveBeenCalledOnce()
     releaseLens(another)
     expect(glassStats.active).toBe(false)
   } finally {

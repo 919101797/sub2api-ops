@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { Pool, type PoolClient } from 'pg'
+import { Pool, type PoolClient, type QueryResultRow } from 'pg'
 
 import type {
   PromptAuditListResponse,
@@ -145,31 +145,56 @@ function iso(value: string | Date): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString()
 }
 
-export function moderationRequestMatch(promptAlias: string, logAlias: string): string {
-  const p = promptAlias
-  const l = logAlias
-  const connection = (alias: string) => `CASE WHEN ${alias}.endpoint = '/v1/responses#websocket'
-        THEN SPLIT_PART(${alias}.request_id, '.ws.', 1) ELSE ${alias}.request_id END`
-  // 同一连接不代表同一轮。两端在时间窗内都唯一，才允许按连接补录。
-  return `(${l}.request_id <> '' AND (
-    ${p}.request_id = ${l}.request_id OR (
-      ${p}.endpoint = '/v1/responses#websocket' AND ${connection(p)} = ${l}.request_id
-      AND NOT EXISTS (
-        SELECT 1 FROM sub2api_ops.prompt_records sibling
-        WHERE ${connection('sibling')} = ${l}.request_id AND sibling.id <> ${p}.id
-          AND sibling.captured_at BETWEEN ${l}.created_at - INTERVAL '10 minutes' AND ${l}.created_at + INTERVAL '2 minutes'
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM public.content_moderation_logs exact_log
-        WHERE exact_log.request_id = ${p}.request_id
-          AND exact_log.created_at BETWEEN ${p}.captured_at - INTERVAL '2 minutes' AND ${p}.captured_at + INTERVAL '10 minutes'
-      )
-    )
-  ) AND NOT EXISTS (
-    SELECT 1 FROM public.content_moderation_logs other
-    WHERE other.request_id = ${l}.request_id AND other.id <> ${l}.id
-      AND other.created_at BETWEEN ${p}.captured_at - INTERVAL '2 minutes' AND ${p}.captured_at + INTERVAL '10 minutes'
-  ))`
+// 审核表没有请求编号索引。只投影关联键，分开做等值连接，避免对每条采集重复扫描日志。
+// 先在完整关联窗口中判定唯一性，再按留存、会话和列表筛选条件选记录。
+function moderationMatchesCte(logFilters: string[] = []): string {
+  return `
+  log_keys AS MATERIALIZED (
+    SELECT l.id, l.request_id, l.created_at
+    FROM public.content_moderation_logs l
+    WHERE l.request_id <> ''
+      ${logFilters.map(filter => 'AND ' + filter).join('\n      ')}
+  ), candidates AS (
+    SELECT l.id AS log_id, p.id AS prompt_record_id, TRUE AS exact
+    FROM log_keys l
+    JOIN sub2api_ops.prompt_records p ON p.request_id = l.request_id
+      AND p.captured_at BETWEEN l.created_at - INTERVAL '10 minutes' AND l.created_at + INTERVAL '2 minutes'
+    UNION ALL
+    SELECT l.id, p.id, FALSE
+    FROM log_keys l
+    JOIN sub2api_ops.prompt_records p
+      ON (CASE WHEN p.endpoint = '/v1/responses#websocket'
+            THEN SPLIT_PART(p.request_id, '.ws.', 1) ELSE p.request_id END) = l.request_id
+      AND p.endpoint = '/v1/responses#websocket' AND p.request_id <> l.request_id
+      AND p.captured_at BETWEEN l.created_at - INTERVAL '10 minutes' AND l.created_at + INTERVAL '2 minutes'
+  ), counted_candidates AS (
+    SELECT candidates.*,
+      COUNT(*) FILTER (WHERE exact) OVER (PARTITION BY prompt_record_id) AS exact_count,
+      COUNT(*) OVER (PARTITION BY prompt_record_id) AS log_count,
+      COUNT(*) OVER (PARTITION BY log_id) AS prompt_count
+    FROM candidates
+  ), moderation_matches AS MATERIALIZED (
+    SELECT log_id, prompt_record_id FROM counted_candidates
+    WHERE CASE WHEN exact THEN exact_count = 1
+               ELSE log_count = 1 AND prompt_count = 1 END
+  )`
+}
+
+// 只收集目标可能用到的审核日志。候选采集仍取自整张表，避免漏掉会话外的同连接冲突。
+function targetMatchesCte(condition: string): string {
+  return `
+  target_prompts AS MATERIALIZED (
+    SELECT id, captured_at, request_id, endpoint FROM sub2api_ops.prompt_records
+    WHERE ${condition}
+  ), ${moderationMatchesCte([
+    "l.created_at >= (SELECT MIN(captured_at) FROM target_prompts) - INTERVAL '2 minutes'",
+    "l.created_at <= (SELECT MAX(captured_at) FROM target_prompts) + INTERVAL '10 minutes'",
+    `l.request_id IN (
+        SELECT request_id FROM target_prompts
+        UNION ALL
+        SELECT SPLIT_PART(request_id, '.ws.', 1) FROM target_prompts WHERE endpoint = '/v1/responses#websocket'
+      )`,
+  ])}`
 }
 
 function summary(row: PromptRow): PromptAuditRecordSummary {
@@ -210,40 +235,38 @@ function summary(row: PromptRow): PromptAuditRecordSummary {
 export function recordsCte(
   normalRetentionDays: number,
   riskRetentionDays: number,
-  sourceTimeFilters: string[] = [],
-  includeDetails = true,
-  sessionOnly = false,
+  { sourceFilters = [], logFilters = [], details = true, sessionOnly = false, search }: {
+    sourceFilters?: string[]
+    logFilters?: string[]
+    details?: boolean
+    sessionOnly?: boolean
+    search?: string
+  } = {},
 ): string {
   const retentionDeadline = `l.created_at + make_interval(days => CASE WHEN l.flagged THEN ${riskRetentionDays} ELSE ${normalRetentionDays} END)`
-  const reviewedTimeWhere = sourceTimeFilters
+  const reviewedTimeWhere = sourceFilters
     .map((filter) => filter.replaceAll('records.captured_at', 'l.created_at').replaceAll('records.', 'l.'))
     .join('\n      AND ')
-  const capturedTimeWhere = sourceTimeFilters
+  const capturedTimeWhere = sourceFilters
     .map((filter) => filter.replaceAll('records.captured_at', 'p.captured_at').replaceAll('records.', 'p.'))
     .join('\n      AND ')
-  const reviewedPreview = includeDetails
+  const reviewedPreview = details
     ? `COALESCE(NULLIF(LEFT(p.prompt_text, 240), ''), l.input_excerpt, '')`
     : `COALESCE(l.input_excerpt, '')`
-  const capturedPreview = includeDetails ? `LEFT(p.prompt_text, 240)` : `''::TEXT`
-  const reviewedPromptText = includeDetails ? `COALESCE(p.prompt_text, l.input_excerpt, '')` : `''::TEXT`
-  const capturedPromptText = includeDetails ? `p.prompt_text` : `''::TEXT`
-  const mediaCount = includeDetails ? `COALESCE(media.media_count, 0)` : `0::INTEGER`
-  const reviewedUserStatus = includeDetails ? `sub2api_ops.resolve_user_status(l.user_id)` : `NULL::VARCHAR`
-  const capturedUserStatus = includeDetails ? `sub2api_ops.resolve_user_status(p.user_id)` : `NULL::VARCHAR`
-  const reviewedMediaJoin = includeDetails ? `
-    LEFT JOIN LATERAL (
-      SELECT COUNT(*)::INTEGER AS media_count
-      FROM sub2api_ops.prompt_media item
-      WHERE item.prompt_record_id = p.id
-    ) media ON TRUE` : ''
-  const capturedMediaJoin = includeDetails ? `
+  const capturedPreview = details ? `LEFT(p.prompt_text, 240)` : `''::TEXT`
+  const reviewedPromptText = details ? `COALESCE(p.prompt_text, l.input_excerpt, '')` : `''::TEXT`
+  const capturedPromptText = details ? `p.prompt_text` : `''::TEXT`
+  const mediaCount = details ? `COALESCE(media.media_count, 0)` : `0::INTEGER`
+  const reviewedUserStatus = details ? `sub2api_ops.resolve_user_status(l.user_id)` : `NULL::VARCHAR`
+  const capturedUserStatus = details ? `sub2api_ops.resolve_user_status(p.user_id)` : `NULL::VARCHAR`
+  const mediaJoin = details ? `
     LEFT JOIN LATERAL (
       SELECT COUNT(*)::INTEGER AS media_count
       FROM sub2api_ops.prompt_media item
       WHERE item.prompt_record_id = p.id
     ) media ON TRUE` : ''
   return `
-  WITH records AS (
+  WITH ${sessionOnly ? targetMatchesCte('session_fingerprint = $1') : moderationMatchesCte(logFilters)}, records AS (
     SELECT
       'reviewed:' || l.id::text AS id,
       l.id AS source_sort_id,
@@ -258,6 +281,7 @@ export function recordsCte(
       COALESCE(NULLIF(l.model, ''), p.model, '未知模型') AS model,
       ${reviewedPreview} AS preview,
       ${reviewedPromptText} AS prompt_text,
+      ${search ? `COALESCE(p.prompt_text, l.input_excerpt, '') ILIKE ${search} AS text_matches,` : ''}
       COALESCE(p.prompt_hash, '') AS prompt_hash,
       COALESCE(NULLIF(p.prompt_hash, ''), MD5(COALESCE(l.input_excerpt, ''))) AS content_identity,
       COALESCE(p.char_count, CHAR_LENGTH(COALESCE(l.input_excerpt, ''))) AS char_count,
@@ -284,24 +308,14 @@ export function recordsCte(
       l.created_at AS captured_at,
       ${retentionDeadline} AS expires_at
     FROM public.content_moderation_logs l
-    CROSS JOIN sub2api_ops.prompt_audit_control control
-    LEFT JOIN LATERAL (
-      SELECT candidate.*
-      FROM sub2api_ops.prompt_records candidate
-      WHERE ${moderationRequestMatch('candidate', 'l')}
-        AND candidate.captured_at BETWEEN l.created_at - INTERVAL '10 minutes' AND l.created_at + INTERVAL '2 minutes'
-        AND candidate.captured_at >= control.purge_before
-        AND candidate.expires_at > NOW()
-      ORDER BY ABS(EXTRACT(EPOCH FROM (candidate.captured_at - l.created_at))), candidate.id DESC
-      LIMIT 1
-    ) p ON TRUE
-    ${reviewedMediaJoin}
+    LEFT JOIN moderation_matches m ON m.log_id = l.id
+    LEFT JOIN sub2api_ops.prompt_records p ON p.id = m.prompt_record_id
+      AND p.captured_at >= (SELECT purge_before FROM sub2api_ops.prompt_audit_control WHERE singleton)
+      AND p.expires_at > NOW()
+    ${mediaJoin}
     WHERE ${retentionDeadline} > NOW()
-      AND l.created_at >= control.purge_before
-      ${sessionOnly ? `AND l.request_id IN (
-        SELECT request_id FROM sub2api_ops.prompt_records WHERE session_fingerprint = $1
-        UNION SELECT SPLIT_PART(request_id, '.ws.', 1) FROM sub2api_ops.prompt_records WHERE session_fingerprint = $1
-      ) AND p.session_fingerprint = $1` : ''}
+      AND l.created_at >= (SELECT purge_before FROM sub2api_ops.prompt_audit_control WHERE singleton)
+      ${sessionOnly ? 'AND p.session_fingerprint = $1' : ''}
       ${reviewedTimeWhere ? `AND ${reviewedTimeWhere}` : ''}
 
     UNION ALL
@@ -320,6 +334,7 @@ export function recordsCte(
       COALESCE(NULLIF(p.model, ''), '未知模型') AS model,
       ${capturedPreview} AS preview,
       ${capturedPromptText} AS prompt_text,
+      ${search ? `p.prompt_text ILIKE ${search} AS text_matches,` : ''}
       p.prompt_hash,
       COALESCE(NULLIF(p.prompt_hash, ''), MD5(COALESCE(p.prompt_text, ''))) AS content_identity,
       p.char_count,
@@ -341,26 +356,21 @@ export function recordsCte(
       p.captured_at,
       p.expires_at
     FROM sub2api_ops.prompt_records p
-    CROSS JOIN sub2api_ops.prompt_audit_control control
-    ${capturedMediaJoin}
+    ${mediaJoin}
     WHERE p.expires_at > NOW()
-      AND p.captured_at >= control.purge_before
+      AND p.captured_at >= (SELECT purge_before FROM sub2api_ops.prompt_audit_control WHERE singleton)
       ${sessionOnly ? 'AND p.session_fingerprint = $1' : ''}
       ${capturedTimeWhere ? `AND ${capturedTimeWhere}` : ''}
-      AND NOT EXISTS (
-        SELECT 1
-        FROM public.content_moderation_logs l
-        WHERE ${moderationRequestMatch('p', 'l')}
-          AND l.created_at BETWEEN p.captured_at - INTERVAL '2 minutes' AND p.captured_at + INTERVAL '10 minutes'
-      )
+      AND NOT EXISTS (SELECT 1 FROM moderation_matches m WHERE m.prompt_record_id = p.id)
   )
 `
 }
 
 export function dedupedRecordsCte(): string {
+  // 内容标识通常最分散，排在窗口分区键首位可减少多列比较。其余身份字段仍全部参与分组。
   const identity = `
-    COALESCE(source.user_id, 0), COALESCE(source.api_key_id, 0), COALESCE(source.group_id, 0),
-    source.capture_kind, source.model, source.content_identity`
+    source.content_identity, COALESCE(source.user_id, 0), COALESCE(source.api_key_id, 0),
+    COALESCE(source.group_id, 0), source.capture_kind, source.model`
   return `
   , record_keys AS (
     SELECT
@@ -381,7 +391,7 @@ export function dedupedRecordsCte(): string {
       source.*,
       LAG(source.captured_at) OVER (
         PARTITION BY ${identity}
-        ORDER BY source.captured_at, source.source_sort_id
+        ORDER BY source.captured_at, source.source_sort_id, source.id
       ) AS previous_same_at
     FROM record_keys source
   ), records_grouped AS (
@@ -394,7 +404,7 @@ export function dedupedRecordsCte(): string {
         ELSE 1
       END) OVER (
         PARTITION BY ${identity}
-        ORDER BY source.captured_at, source.source_sort_id
+        ORDER BY source.captured_at, source.source_sort_id, source.id
         ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
       ) AS duplicate_group
     FROM records_with_previous source
@@ -410,7 +420,8 @@ export function dedupedRecordsCte(): string {
           (source.risk_status = 'flagged') DESC,
           (source.risk_status = 'error') DESC,
           source.captured_at DESC,
-          source.source_sort_id DESC
+          source.source_sort_id DESC,
+          source.id DESC
       ) AS duplicate_rank
     FROM records_grouped source
   ), deduped_record_keys AS (
@@ -420,21 +431,21 @@ export function dedupedRecordsCte(): string {
   )`
 }
 
-function timeFilters(input: PromptAuditListInput, values: unknown[]): string[] {
-  const filters: string[] = []
-  if (input.startAt) {
-    values.push(input.startAt.toISOString())
-    filters.push(`records.captured_at >= $${values.length}::timestamptz`)
+function queryWindow(input: PromptAuditListInput) {
+  const values: string[] = []
+  const sourceFilters: string[] = []
+  const logFilters: string[] = []
+  // 一条入选审核可关联到 10 分钟前的采集，另一次审核又可能早 2 分钟。上界同理。
+  function add(operator: '>=' | '<=', value: string, relative = false) {
+    const param = `$${values.push(value)}`
+    const expression = relative ? `NOW() - ${param}::interval` : `${param}::timestamptz`
+    sourceFilters.push(`records.captured_at ${operator} ${expression}`)
+    logFilters.push(`l.created_at ${operator} ${expression} ${operator === '>=' ? '-' : '+'} INTERVAL '12 minutes'`)
   }
-  if (input.endAt) {
-    values.push(input.endAt.toISOString())
-    filters.push(`records.captured_at <= $${values.length}::timestamptz`)
-  }
-  if (!input.startAt && !input.endAt) {
-    values.push(RANGE_INTERVAL[input.range])
-    filters.push(`records.captured_at >= NOW() - $${values.length}::interval`)
-  }
-  return filters
+  if (input.startAt) add('>=', input.startAt.toISOString())
+  if (input.endAt) add('<=', input.endAt.toISOString())
+  if (!input.startAt && !input.endAt) add('>=', RANGE_INTERVAL[input.range], true)
+  return { values, sourceFilters, logFilters }
 }
 
 function timelineGranularity(input: PromptAuditListInput): 'hour' | 'day' {
@@ -452,13 +463,14 @@ export function buildPromptAuditListQueries(
   normalRetentionDays: number,
   riskRetentionDays: number,
 ): [PromptAuditListQuery, PromptAuditListQuery] {
-  const itemValues: unknown[] = []
-  const itemSourceFilters = timeFilters(input, itemValues)
+  const { sourceFilters, logFilters, values } = queryWindow(input)
+  const itemValues: unknown[] = [...values]
+  const itemSourceFilters = [...sourceFilters]
   const itemFilters = ['TRUE']
   if (input.statuses.length === 0) {
     itemFilters.push('FALSE')
   } else if (input.statuses.length < 5) {
-    itemValues.push(input.statuses)
+    itemValues.push([...input.statuses].sort())
     itemFilters.push(`records.risk_status = ANY($${itemValues.length}::text[])`)
   }
   if (input.userId !== null) {
@@ -476,26 +488,36 @@ export function buildPromptAuditListQueries(
       OR records.api_key_name ILIKE $${itemValues.length}
       OR records.group_name ILIKE $${itemValues.length}
       OR records.model ILIKE $${itemValues.length}
-      OR records.prompt_text ILIKE $${itemValues.length}
+      OR records.text_matches
       OR records.matched_keyword ILIKE $${itemValues.length}
     )`)
   }
-  const pageValues = [...itemValues, input.pageSize, (input.page - 1) * input.pageSize]
-  const itemRecords = recordsCte(normalRetentionDays, riskRetentionDays, itemSourceFilters, input.search.length > 0)
-  const filteredItems = `, filtered_records AS NOT MATERIALIZED (SELECT * FROM records WHERE ${itemFilters.join(' AND ')})${dedupedRecordsCte()}`
+  const pageValues = [...itemValues, input.pageSize, Math.min(Number.MAX_SAFE_INTEGER, (input.page - 1) * input.pageSize)]
+  const offset = `$${pageValues.length}::bigint`
+  const itemRecords = recordsCte(normalRetentionDays, riskRetentionDays, {
+    sourceFilters: itemSourceFilters,
+    logFilters,
+    details: false,
+    search: input.search && `$${itemValues.length}`,
+  })
+  const filteredItems = `, filtered_records AS MATERIALIZED (SELECT * FROM records WHERE ${itemFilters.join(' AND ')})${dedupedRecordsCte()}`
   const items: PromptAuditListQuery = {
     sql: `
       ${itemRecords}
       ${filteredItems}
-      , paged_record_keys AS (
-        SELECT deduped_record_keys.*, COUNT(*) OVER() AS total_count
+      , record_count AS (
+        SELECT COUNT(*) AS total_count FROM deduped_record_keys
+      ), paged_record_keys AS (
+        SELECT id, occurrence_count
         FROM deduped_record_keys
-        ORDER BY deduped_record_keys.captured_at DESC, deduped_record_keys.source_sort_id DESC
-        LIMIT $${pageValues.length - 1} OFFSET $${pageValues.length}
+        ORDER BY deduped_record_keys.captured_at DESC, deduped_record_keys.source_sort_id DESC, deduped_record_keys.id DESC
+        LIMIT $${pageValues.length - 1}
+        OFFSET (SELECT CASE WHEN ${offset} < total_count THEN ${offset} ELSE 0 END FROM record_count)
       ), paged_records AS (
-        SELECT source.*, page.occurrence_count, page.total_count
+        SELECT source.*, page.occurrence_count, record_count.total_count
         FROM paged_record_keys page
         JOIN filtered_records source ON source.id = page.id
+        CROSS JOIN record_count
       )
       SELECT
         paged_records.*,
@@ -509,17 +531,17 @@ export function buildPromptAuditListQueries(
         FROM sub2api_ops.prompt_media item
         WHERE item.prompt_record_id = paged_records.prompt_record_id
       ) media ON TRUE
-      ORDER BY paged_records.captured_at DESC, paged_records.source_sort_id DESC
+      ORDER BY paged_records.captured_at DESC, paged_records.source_sort_id DESC, paged_records.id DESC
     `,
     values: pageValues,
   }
 
-  const aggregateValues: unknown[] = []
-  const aggregateTimeFilters = timeFilters(input, aggregateValues)
-  aggregateValues.push(timelineGranularity(input))
+  const aggregateValues = [...values, timelineGranularity(input)]
   const granularityParameter = `$${aggregateValues.length}`
   const bucket = `DATE_TRUNC(${granularityParameter}, deduped_record_keys.captured_at)`
-  const aggregateRecords = recordsCte(normalRetentionDays, riskRetentionDays, aggregateTimeFilters, false)
+  const aggregateRecords = recordsCte(normalRetentionDays, riskRetentionDays, {
+    sourceFilters, logFilters, details: false,
+  })
   const filteredAggregates = `, filtered_records AS NOT MATERIALIZED (SELECT * FROM records)${dedupedRecordsCte()}`
   const aggregates: PromptAuditListQuery = {
     sql: `
@@ -566,14 +588,11 @@ export class PromptAuditRepository {
     this.riskRetentionDays = riskRetentionDays
   }
 
-  private recordsCte(): string {
-    return recordsCte(this.normalRetentionDays, this.riskRetentionDays)
-  }
-
   async verifySchema(): Promise<void> {
     await this.mediaStore.initialize()
     await this.pool.query('SELECT relative_path, byte_size, batch_id FROM sub2api_ops.pending_media_deletes LIMIT 0')
     await this.pool.query(`
+      WITH ${moderationMatchesCte()}
       SELECT
         l.matched_keyword,
         l.auto_banned,
@@ -587,7 +606,8 @@ export class PromptAuditRepository {
         media.id,
         control.purge_before
       FROM public.content_moderation_logs l
-      LEFT JOIN sub2api_ops.prompt_records p ON ${moderationRequestMatch('p', 'l')}
+      LEFT JOIN moderation_matches m ON m.log_id = l.id
+      LEFT JOIN sub2api_ops.prompt_records p ON p.id = m.prompt_record_id
       LEFT JOIN sub2api_ops.prompt_media media ON media.prompt_record_id = p.id
       CROSS JOIN sub2api_ops.prompt_audit_control control
       LIMIT 0
@@ -650,6 +670,7 @@ export class PromptAuditRepository {
       }
       committing = true
       await client.query('COMMIT')
+      if (result.rowCount) this.invalidateListReads()
       return true
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined)
@@ -680,6 +701,7 @@ export class PromptAuditRepository {
     }
     this.normalRetentionDays = normalRetentionDays
     this.riskRetentionDays = riskRetentionDays
+    this.invalidateListReads()
     this.policyPending = true
     await this.retryRetention()
   }
@@ -700,16 +722,18 @@ export class PromptAuditRepository {
   }
 
   async applyConfiguredRetention(): Promise<void> {
-    await this.pool.query(`
+    const result = await this.pool.query(`
       UPDATE sub2api_ops.prompt_records
       SET expires_at = captured_at + make_interval(days => CASE WHEN risk_status = 'flagged' THEN $2::integer ELSE $1::integer END)
       WHERE expires_at IS DISTINCT FROM captured_at + make_interval(days => CASE WHEN risk_status = 'flagged' THEN $2::integer ELSE $1::integer END)
     `, [this.normalRetentionDays, this.riskRetentionDays])
+    if (result.rowCount) this.invalidateListReads()
   }
 
   async enrich(limit = 500): Promise<number> {
     const result = await this.pool.query(`
-      WITH matched AS (
+      WITH ${targetMatchesCte(`review_required AND enriched_at IS NULL AND expires_at > NOW()
+        AND captured_at >= (SELECT purge_before FROM sub2api_ops.prompt_audit_control WHERE singleton)`)}, matched AS (
         SELECT
           p.id,
           m.user_id,
@@ -726,20 +750,10 @@ export class PromptAuditRepository {
           m.matched_keyword,
           COALESCE(m.auto_banned, p.auto_banned) AS auto_banned,
           m.error
-        FROM sub2api_ops.prompt_records p
-        CROSS JOIN sub2api_ops.prompt_audit_control control
-        JOIN LATERAL (
-          SELECT l.*
-          FROM public.content_moderation_logs l
-          WHERE ${moderationRequestMatch('p', 'l')}
-            AND l.created_at BETWEEN p.captured_at - INTERVAL '2 minutes' AND p.captured_at + INTERVAL '10 minutes'
-          ORDER BY ABS(EXTRACT(EPOCH FROM (l.created_at - p.captured_at))), l.id DESC
-          LIMIT 1
-        ) m ON TRUE
-        WHERE p.review_required = TRUE
-          AND p.enriched_at IS NULL
-          AND p.expires_at > NOW()
-          AND p.captured_at >= control.purge_before
+        FROM target_prompts pending
+        JOIN moderation_matches link ON link.prompt_record_id = pending.id
+        JOIN sub2api_ops.prompt_records p ON p.id = pending.id
+        JOIN public.content_moderation_logs m ON m.id = link.log_id
         ORDER BY p.captured_at
         LIMIT $1
       )
@@ -768,6 +782,7 @@ export class PromptAuditRepository {
       FROM matched
       WHERE p.id = matched.id
     `, [limit, this.riskRetentionDays, this.normalRetentionDays])
+    if (result.rowCount) this.invalidateListReads()
     return result.rowCount ?? 0
   }
 
@@ -818,6 +833,7 @@ export class PromptAuditRepository {
         `, [purgeBefore.toISOString()])
       }
       await client.query('COMMIT')
+      this.invalidateListReads()
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined)
       throw error
@@ -856,18 +872,38 @@ export class PromptAuditRepository {
     this.filesPending = failed
   }
 
+  private readonly itemReads = new Map<string, Promise<PromptRow[]>>()
+  private readonly aggregateReads = new Map<string, Promise<AggregateRow[]>>()
+
+  invalidateListReads(): void {
+    this.itemReads.clear()
+    this.aggregateReads.clear()
+  }
+
+  private readRows<T extends QueryResultRow>(reads: Map<string, Promise<T[]>>, query: PromptAuditListQuery): Promise<T[]> {
+    // SQL 区分用户和分组等占位符相同的条件。只合并在途查询，不缓存已完成的审计内容。
+    const key = query.sql + JSON.stringify(query.values)
+    const prior = reads.get(key)
+    if (prior) return prior
+    const task = this.pool.query<T>(query.sql, query.values).then(result => result.rows).finally(() => {
+      if (reads.get(key) === task) reads.delete(key)
+    })
+    reads.set(key, task)
+    return task
+  }
+
   async list(input: PromptAuditListInput): Promise<PromptAuditListResponse> {
     const [itemsQuery, aggregateQuery] = buildPromptAuditListQueries(
       input,
       this.normalRetentionDays,
       this.riskRetentionDays,
     )
-    const [itemsResult, aggregateResult] = await Promise.all([
-      this.pool.query<PromptRow>(itemsQuery.sql, itemsQuery.values),
-      this.pool.query<AggregateRow>(aggregateQuery.sql, aggregateQuery.values),
+    const [items, aggregates] = await Promise.all([
+      this.readRows(this.itemReads, itemsQuery),
+      this.readRows(this.aggregateReads, aggregateQuery),
     ])
-    if (input.page > 1 && itemsResult.rows.length === 0) return this.list({...input, page: 1})
-    const totals = aggregateResult.rows.find((row) => Number(row.aggregate_level) === 1) ?? {
+    const total = Number(items[0]?.total_count ?? 0)
+    const totals = aggregates.find((row) => Number(row.aggregate_level) === 1) ?? {
       records: 0,
       reviewed: 0,
       not_required: 0,
@@ -880,9 +916,9 @@ export class PromptAuditRepository {
     return {
       generatedAt: new Date().toISOString(),
       range: input.range,
-      page: input.page,
+      page: (input.page - 1) * input.pageSize < total ? input.page : 1,
       pageSize: input.pageSize,
-      total: Number(itemsResult.rows[0]?.total_count ?? 0),
+      total,
       totals: {
         records: Number(totals.records),
         reviewed: Number(totals.reviewed),
@@ -893,7 +929,7 @@ export class PromptAuditRepository {
         error: Number(totals.error),
         users: Number(totals.users),
       },
-      timeline: aggregateResult.rows.filter((row) => Number(row.aggregate_level) === 0 && row.bucket !== null).map((row) => ({
+      timeline: aggregates.filter((row) => Number(row.aggregate_level) === 0 && row.bucket !== null).map((row) => ({
         bucket: iso(row.bucket!),
         pending: Number(row.pending),
         clear: Number(row.clear),
@@ -901,17 +937,25 @@ export class PromptAuditRepository {
         error: Number(row.error),
         notRequired: Number(row.not_required),
       })),
-      items: itemsResult.rows.map(summary),
+      items: items.map(summary),
     }
   }
 
   async detail(id: string): Promise<PromptAuditRecordDetail | null> {
+    const match = /^(reviewed|captured):([1-9]\d{0,18})$/.exec(id)
+    if (!match || BigInt(match[2]!) > 9223372036854775807n) return null
+    const anchor = match[1] === 'reviewed'
+      ? '(SELECT created_at FROM public.content_moderation_logs WHERE id = $1)'
+      : '(SELECT captured_at FROM sub2api_ops.prompt_records WHERE id = $1)'
     const result = await this.pool.query<PromptRow>(`
-      ${this.recordsCte()}
+      ${recordsCte(this.normalRetentionDays, this.riskRetentionDays, {
+        sourceFilters: ['records.id = $1::bigint'],
+        logFilters: [`l.created_at BETWEEN ${anchor} - INTERVAL '12 minutes' AND ${anchor} + INTERVAL '12 minutes'`],
+      })}
       SELECT records.*, 1::INTEGER AS occurrence_count
       FROM records
-      WHERE records.id = $1
-    `, [id])
+      WHERE records.id = $2
+    `, [match[2], id])
     const row = result.rows[0]
     if (!row) return null
     const media = row.prompt_record_id === null ? [] : (await this.pool.query<PromptMediaRow>(`
@@ -936,7 +980,7 @@ export class PromptAuditRepository {
     }
     // 游标使用采集时间的微秒值与本地记录号，审核补录不会改变排序键。
     const result = await this.pool.query<SessionRow>(`
-      ${recordsCte(this.normalRetentionDays, this.riskRetentionDays, [], false, true)}
+      ${recordsCte(this.normalRetentionDays, this.riskRetentionDays, { details: false, sessionOnly: true })}
       , timeline AS MATERIALIZED (
         SELECT records.*, original.captured_at AS original_at,
           (EXTRACT(EPOCH FROM original.captured_at) * 1000000)::bigint AS tick

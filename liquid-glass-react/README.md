@@ -78,6 +78,8 @@ export function Playback() {
 
 ## 公开接口
 
+导航、Tab、分段条、开关和滑块从按下起接管单指拖动。双指仍可缩放，控件外照常滚动。宿主若有横滑翻页手势，起点应排除 `.lg-tab-bar` 和 `.lg-knob`。
+
 | 入口 | 约定 |
 | --- | --- |
 | `GlassProvider` | `theme` 为 light、dark 或 auto，`material` 局部覆盖默认参数，`scene` 选择背景。无需额外容器 |
@@ -102,6 +104,8 @@ export function Playback() {
 | `GlassTable`、`GlassPagination` | 表格传 `aria-label`、`columns`、`rows`、`rowKey`，默认 `pageSize=10`。列 `value` 返回排序原值，`render` 返回显示内容。独立分页器使用 `page`、`total`、`onChange`，从 1 开始，total 为总页数 |
 
 两种轨道都能通过 `ref` 取得 `GlassHandle`。`preview(1.4)` 连续预览第二与第三项之间的位置，`preview(null)` 吸附到受控值。预览不会提交选择。可在任一控件传 `material`。颜色用 `--lg-accent`、`--lg-tint`、`--lg-selection`、`--lg-switch-color`，槽位尺寸用 `--lg-tab-width` 和 `--lg-tab-height`。
+
+悬浮导航覆盖滚动正文时，用 `--lg-tint` 调整玻璃底色。需要淡化下方文字时将效果放在导航外层容器的背面，保留轨道的 `::before` 用于前景弧光。菜单和分段条的圆角之间也能轻点，热区延伸到轨道内边距，无需给标签另加点击事件。
 
 ## 组合搜索、日期、表格和通知
 

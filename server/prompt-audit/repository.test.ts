@@ -1,24 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { buildPromptAuditListQueries, moderationRequestMatch, recordsCte, PromptAuditRepository } from './repository.js'
+import { buildPromptAuditListQueries, recordsCte, PromptAuditRepository } from './repository.js'
 
 describe('prompt audit record correlation and retention', () => {
-  it('uses the shared request id to attach the captured full input', () => {
-    const sql = recordsCte(30, 60)
-
-    expect(sql).toContain('ELSE candidate.request_id')
-    expect(sql).toContain('END = l.request_id')
-    expect(sql).not.toContain('LEFT(candidate.prompt_text, 240) = COALESCE(l.input_excerpt')
-  })
-
   it('场景-006-18：逐轮编号优先，仅允许双向唯一的连接级关联', () => {
-    expect(moderationRequestMatch('prompt', 'log')).toContain("prompt.endpoint = '/v1/responses#websocket'")
-    expect(moderationRequestMatch('prompt', 'log')).toContain("SPLIT_PART(prompt.request_id, '.ws.', 1)")
-    const sql = moderationRequestMatch('prompt', 'log')
-    expect(sql).toContain('END = log.request_id')
-    expect(sql).toContain('exact_log.request_id = prompt.request_id')
-    expect(sql).toContain('sibling.id <> prompt.id')
-    expect(sql).toContain('other.id <> log.id')
+    const sql = recordsCte(30, 60)
+    expect(sql).toContain('p.request_id = l.request_id')
+    expect(sql).toContain("SPLIT_PART(p.request_id, '.ws.', 1) ELSE p.request_id END) = l.request_id")
+    expect(sql).toContain("p.endpoint = '/v1/responses#websocket'")
+    expect(sql).toContain('WHEN exact THEN exact_count = 1')
+    expect(sql).toContain('ELSE log_count = 1 AND prompt_count = 1')
+    expect(sql).not.toContain('LEFT(p.prompt_text, 240) = COALESCE(l.input_excerpt')
   })
 
   it('calculates every deadline from the message creation time', () => {
@@ -48,11 +40,33 @@ describe('prompt audit record correlation and retention', () => {
     expect(queries[0]?.sql).toContain('p.captured_at >= NOW() - $1::interval')
     expect(queries[0]?.sql).toContain('l.group_id = $3')
     expect(queries[0]?.sql).toContain('p.group_id = $3')
-    expect(queries[0]?.sql).toContain('COUNT(*) OVER() AS total_count')
+    expect(queries[0]?.sql).toContain('COUNT(*) AS total_count FROM deduped_record_keys')
     expect(queries[1]?.sql).toContain('GROUP BY GROUPING SETS')
     expect(queries[1]?.sql).toContain('GROUPING(DATE_TRUNC')
-    expect(queries[0]?.sql).toContain('source.content_identity')
-    expect(queries[0]?.sql).toContain("SPLIT_PART(candidate.request_id, '.ws.', 1)")
+    for (const query of queries) {
+      expect(query.sql).toMatch(/PARTITION BY\s+source\.content_identity, COALESCE\(source\.user_id/)
+    }
+    expect(queries[0]?.sql).toContain("SPLIT_PART(p.request_id, '.ws.', 1)")
+  })
+
+  it('场景-006-08a：审核和采集复用批量匹配结果，搜索也只为当前页加载详情', () => {
+    const queries = buildPromptAuditListQueries({
+      range: 'day', statuses: ['pending', 'flagged'], userId: null, groupId: null,
+      search: '筛选词', startAt: null, endAt: null, page: 1, pageSize: 30,
+    }, 5, 30)
+    for (const {sql} of queries) {
+      expect(sql).toContain('moderation_matches AS MATERIALIZED')
+      expect(sql).not.toContain('SELECT candidate.*')
+      expect(sql).not.toContain('CROSS JOIN sub2api_ops.prompt_audit_control')
+      expect(sql).not.toContain('FROM public.content_moderation_logs other')
+    }
+    const [items, totals] = queries
+    expect(items.sql).toContain('prompt_text ILIKE')
+    expect(items.sql.match(/resolve_user_status/g)).toHaveLength(1)
+    expect(items.sql.match(/FROM sub2api_ops.prompt_media/g)).toHaveLength(1)
+    expect(items.sql).not.toContain('筛选词')
+    expect(items.values).toContain('%筛选词%')
+    expect(totals.sql).not.toContain('ILIKE')
   })
 
   it('场景-006-09：30 天列表先用窄字段去重分页，再补齐当前页详情', () => {
@@ -68,7 +82,7 @@ describe('prompt audit record correlation and retention', () => {
       pageSize: 20,
     }, 5, 30)
 
-    expect(items.sql).toContain('filtered_records AS NOT MATERIALIZED')
+    expect(items.sql).toContain('filtered_records AS MATERIALIZED')
     expect(items.sql).toContain('paged_record_keys AS')
     expect(items.sql).toContain('JOIN filtered_records source ON source.id = page.id')
     expect(items.sql).toContain('LEFT JOIN sub2api_ops.prompt_records detail ON detail.id = paged_records.prompt_record_id')
@@ -125,4 +139,61 @@ it('场景-006-19：回滚不删文件，提交后只核销已删除的图片并
   expect(remove.mock.calls.map(([paths]) => paths)).toEqual([['a'], ['b'], ['b']])
   expect(repository.retentionPending).toBe(false)
   expect(entries).toEqual([])
+})
+
+describe('审计并发读取', () => {
+  const input = {
+    range: 'day' as const, statuses: ['clear' as const, 'pending' as const], userId: null, groupId: null,
+    search: '', startAt: null, endAt: null, page: 1, pageSize: 30,
+  }
+  function withQuery(query: (sql: string) => Promise<unknown>) {
+    const repo = new PromptAuditRepository({ host: 'localhost', port: 5432, database: 'test', user: 'test',
+      password: '', mediaPath: '/unused', normalRetentionDays: 7, riskRetentionDays: 30 })
+    Object.assign(repo, { pool: { query } })
+    return repo
+  }
+
+  it('场景-006-08c：只合并相同在途查询，筛选、页码和时段互不串用', async () => {
+    const query = vi.fn(async (_sql: string) => ({ rows: [] }))
+    const repo = withQuery(query)
+    await Promise.all([repo.list(input), repo.list({ ...input, statuses: [...input.statuses].reverse() }),
+      repo.list({ ...input, groupId: 3 }), repo.list({ ...input, userId: 3 }),
+      repo.list({ ...input, search: '关键词' }), repo.list({ ...input, page: 2 }), repo.list({ ...input, range: 'week' })])
+    expect(query.mock.calls.filter(([sql]) => sql.includes('GROUPING SETS'))).toHaveLength(2)
+    expect(query).toHaveBeenCalledTimes(8)
+    await repo.list(input)
+    expect(query).toHaveBeenCalledTimes(10)
+  })
+
+  it('场景-006-08c：留存期限更新成功后不沿用更新前的在途结果', async () => {
+    const first = Promise.withResolvers<{ rows: never[] }>()
+    const query = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(first.promise)
+      .mockResolvedValue({ rowCount: 1, rows: [] })
+    const repo = withQuery(query)
+    const old = repo.list(input)
+    await repo.applyConfiguredRetention()
+    const fresh = repo.list(input)
+    first.resolve({ rows: [] })
+    await Promise.all([old, fresh])
+    expect(query).toHaveBeenCalledTimes(5)
+  })
+
+  it('场景-006-08c：旧查询完成不覆盖清理后发起的查询，失败后可立即重试', async () => {
+    const first = Promise.withResolvers<{rows: never[]}>()
+    const second = Promise.withResolvers<{rows: never[]}>()
+    const query = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise).mockReturnValueOnce(second.promise).mockResolvedValue({rows: []})
+    const repo = withQuery(query)
+    const old = repo.list(input)
+    repo.invalidateListReads()
+    const fresh = repo.list(input)
+    first.resolve({ rows: [] })
+    await old
+    const joined = repo.list(input)
+    expect(query).toHaveBeenCalledTimes(4)
+    second.reject(new Error('timeout'))
+    await Promise.all([expect(fresh).rejects.toThrow('timeout'), expect(joined).rejects.toThrow('timeout')])
+    expect((await repo.list(input)).total).toBe(0)
+    expect(query).toHaveBeenCalledTimes(6)
+  })
 })

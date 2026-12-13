@@ -1,14 +1,34 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { BrowserRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { AccountsPage } from './AccountsPage'
-import { dashboardFixture } from '@/test/fixtures'
+import { analyticsFixture, dashboardFixture } from '@/test/fixtures'
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+it('场景-005-13：保留用户摘要，只挂载展开的用户模型表格', async () => {
+  const users = Array.from({ length: 20 }, (_, i) => ({
+    ...analyticsFixture, userId: i + 1, email: `user${i}@example.test`, username: '示例',
+    models: [{ ...analyticsFixture, model: `model-${i}` }],
+  }))
+  const request = vi.spyOn(api, 'accountAnalytics').mockResolvedValue({ ...analyticsFixture, users })
+  const { container } = render(<QueryClientProvider client={new QueryClient()}><BrowserRouter>
+    <AccountsPage dashboard={dashboardFixture()} />
+  </BrowserRouter></QueryClientProvider>)
+  fireEvent.click(screen.getByRole('tab', { name: '用量分析' }))
+  await screen.findByText('model-0')
+  expect(container.querySelectorAll('.user-analytics summary')).toHaveLength(20)
+  expect(container.querySelectorAll('.model-analytics-table')).toHaveLength(1)
+  const second = screen.getByText('user1@example.test')
+  fireEvent.click(second)
+  expect(await screen.findByText('model-1')).toBeVisible()
+  fireEvent.click(second)
+  await waitFor(() => expect(screen.queryByText('model-1')).toBeNull())
+  expect(request).toHaveBeenCalledOnce()
 })
 it('场景-003-08/10：显示各账号的再均分开关、已追加轮数和剩余估值', () => {
   const dashboard = dashboardFixture()

@@ -1,5 +1,6 @@
 import { GlassLayer } from '@liquid-glass/react'
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import type { ResourcePoint } from '@shared/resources'
 import { useQuery } from '@tanstack/react-query'
 import { ChoiceMenu } from '@/components/OpsSelect'
 import { SelectionRail } from '@/components/SelectionRail'
@@ -9,6 +10,13 @@ import { dateTime } from '@/lib/format'
 import { Button, GlassInput, ErrorPanel, PageHeading, StatusPill } from '@/components/ui'
 import { RuntimeSettingsPanel } from '@/components/RuntimeSettingsPanel'
 import './ResourcesPage.css'
+
+const availableMemory = (point: ResourcePoint) => point.availableBytes
+const diskLatency = (point: ResourcePoint) => point.diskAwaitMs
+const swapRate = (point: ResourcePoint) =>
+  point.swapInBytesPerSecond === null && point.swapOutBytesPerSecond === null
+    ? null
+    : Math.max(point.swapInBytesPerSecond ?? 0, point.swapOutBytesPerSecond ?? 0)
 
 const mib = (value: number) => `${(value / 1048576).toFixed(1)} MiB`
 const nullable = (value: number | null | undefined, format = mib) =>
@@ -52,8 +60,16 @@ export function ResourcesPage() {
     setFormError('')
     setFixed({ start: new Date(start).toISOString(), end: new Date(end).toISOString() })
   }
-  const names = [...new Set(points.flatMap((point) => Object.keys(point.containers)))].sort()
-  const peak = (name: string) => points.reduce((n, point) => Math.max(n, point.containers[name] ?? 0), 0)
+  const { names, peaks } = useMemo(() => {
+    const peaks = new Map<string, number>()
+    for (const point of data?.points ?? []) {
+      for (const [name, bytes] of Object.entries(point.containers)) {
+        peaks.set(name, Math.max(peaks.get(name) ?? 0, bytes))
+      }
+    }
+    return { names: [...peaks.keys()].sort(), peaks }
+  }, [data?.points])
+  const workingSet = useCallback((point: ResourcePoint) => point.containers[container] ?? null, [container])
   const latencies =
     latest?.disks.flatMap((disk) => [disk.readAwaitMs, disk.writeAwaitMs]).filter((n): n is number => n !== null) ?? []
   const awaitMs = latencies.length ? Math.max(...latencies) : null
@@ -157,7 +173,7 @@ export function ResourcesPage() {
         )}
         {points.length > 0 && (
           <div className="resource-charts">
-            <ResourceTrend minimum title="可用内存" points={points} value={(p) => p.availableBytes} format={mib} />
+            <ResourceTrend minimum title="可用内存" points={points} value={availableMemory} format={mib} />
             <ResourceTrend
               title={container}
               control={
@@ -173,23 +189,19 @@ export function ResourcesPage() {
                 </label>
               }
               points={points}
-              value={(p) => p.containers[container] ?? null}
+              value={workingSet}
               format={mib}
             />
             <ResourceTrend
               title="Swap 换入与换出 · 最大速率"
               points={points}
-              value={(p) =>
-                p.swapInBytesPerSecond === null && p.swapOutBytesPerSecond === null
-                  ? null
-                  : Math.max(p.swapInBytesPerSecond ?? 0, p.swapOutBytesPerSecond ?? 0)
-              }
+              value={swapRate}
               format={(n) => `${mib(n)}/s`}
             />
             <ResourceTrend
               title="磁盘读写平均延迟"
               points={points}
-              value={(p) => p.diskAwaitMs}
+              value={diskLatency}
               format={(n) => `${n.toFixed(1)} ms`}
             />
           </div>
@@ -216,7 +228,7 @@ export function ResourcesPage() {
                   <tr key={c.id}>
                     <th>{c.name}</th>
                     <td>{mib(c.workingSetBytes)}</td>
-                    <td>{names.includes(c.name) ? mib(peak(c.name)) : '—'}</td>
+                    <td>{nullable(peaks.get(c.name))}</td>
                     <td>{mib(c.usedBytes)}</td>
                     <td>{mib(c.rssBytes)}</td>
                     <td>{mib(c.cacheBytes)}</td>

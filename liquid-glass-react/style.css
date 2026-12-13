@@ -125,10 +125,13 @@
   isolation: isolate;
   box-sizing: border-box;
 }
+/* 单指交给横向轨道，保留浏览器双指缩放。 */
 .lg-tab-bar,
 .lg-tab-bar .lg-tab,
-.lg-knob {
-  touch-action: pan-y pinch-zoom;
+.lg-knob,
+.lg-knob .lg-plane,
+.lg-slider input {
+  touch-action: pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -151,6 +154,18 @@
   height: var(--lg-tab-height);
   transition: color 0.12s;
   -webkit-tap-highlight-color: transparent;
+}
+/* 用原链接或按钮的矩形热区填满槽位。圆角只保留在可见的焦点和镜片上。 */
+.lg-tab-bar .lg-tab::before {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--lg-pad)) 0;
+}
+.lg-tab-bar .lg-tab:first-child::before {
+  inset-inline-start: calc(-1 * var(--lg-pad));
+}
+.lg-tab-bar .lg-tab:last-child::before {
+  inset-inline-end: calc(-1 * var(--lg-pad));
 }
 .lg-tab-face,
 .lg-tab-face > span {
@@ -402,7 +417,6 @@
   outline: none;
   background: none;
   cursor: pointer;
-  touch-action: pan-y pinch-zoom;
 }
 .lg-knob .lg-plane:disabled {
   cursor: not-allowed;
@@ -467,7 +481,6 @@
   min-width: 0;
   border: none;
   cursor: pointer;
-  touch-action: pan-y pinch-zoom;
   width: 100%;
   height: 100%;
   opacity: 0;

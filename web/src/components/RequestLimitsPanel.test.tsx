@@ -29,3 +29,25 @@ it('场景-012-04：管理员编辑默认值、用户例外和通道数，独立
   await screen.findByText('策略已变化，请重新载入后保存')
   expect(field).toHaveValue(40)
 })
+
+it('场景-012-04a：修改上限复用用户名单，下拉排除停用和已被其他行选中的用户', async () => {
+  vi.mocked(api.requestLimits).mockResolvedValue({
+    revision: 'a'.repeat(64), policy: { version: 1, defaultMaxMiB: 30, largeThresholdMiB: 30, maxLargeConcurrent: 1,
+      userOverrides: [{ userId: 1, maxMiB: 70 }, { userId: 2, maxMiB: 40 }], updatedAt: '2026-10-24T00:00:00Z', updatedBy: 'admin' },
+  })
+  const readStatus = vi.fn((id: number) => id === 4 ? 'disabled' as const : 'active' as const)
+  const users = [1, 2, 3, 4].map(id => ({ id, email: `u${id}@example.test`, username: '用户', get status() { return readStatus(id) }, concurrency: 2, rpmLimit: 0 }))
+  render(<QueryClientProvider client={new QueryClient()}><RequestLimitsPanel users={users} /></QueryClientProvider>)
+  const field = await screen.findByLabelText('用户 1 的请求上限（MiB）')
+  readStatus.mockClear()
+  fireEvent.change(field, { target: { value: '68' } })
+  expect(readStatus).not.toHaveBeenCalled()
+  const user = screen.getByRole('combobox', { name: '用户 1' })
+  fireEvent.mouseDown(user)
+  expect(screen.getAllByRole('option').map(item => item.textContent)).toEqual([expect.stringContaining('#1'), expect.stringContaining('#3')])
+  fireEvent.keyDown(user, { key: 'Escape' })
+  fireEvent.click(screen.getByRole('button', { name: '移除用户 2 的独立上限' }))
+  fireEvent.mouseDown(user)
+  fireEvent.change(user, { target: { value: 'u2@' } })
+  expect(screen.getByRole('option')).toHaveTextContent('#2')
+})

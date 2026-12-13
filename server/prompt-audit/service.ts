@@ -19,6 +19,7 @@ export class PromptAuditService {
   private readonly queue: CapturedPrompt[] = []
   private queuedBytes = 0
   private activeWriters = 0
+  private enrichment: Promise<void> | undefined
   private enrichmentTimer?: NodeJS.Timeout
   private cleanupTimer?: NodeJS.Timeout
   private stopped = false
@@ -44,7 +45,10 @@ export class PromptAuditService {
   }
 
   start(): void {
-    this.enrichmentTimer = setInterval(() => void this.runEnrichment(), 10_000)
+    this.enrichmentTimer = setInterval(() => {
+      if (this.enrichment) return
+      this.enrichment = this.runEnrichment().finally(() => { this.enrichment = undefined })
+    }, 10_000)
     this.cleanupTimer = setInterval(() => void this.runCleanup(), CLEANUP_INTERVAL_MS)
     this.enrichmentTimer.unref()
     this.cleanupTimer.unref()
@@ -117,6 +121,7 @@ export class PromptAuditService {
     while ((this.queue.length > 0 || this.activeWriters > 0) && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
+    await this.enrichment
     await this.repository.close()
   }
 }
