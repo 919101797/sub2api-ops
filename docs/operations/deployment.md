@@ -1,8 +1,29 @@
 # 部署
 
-配合[配置参考](configuration.md)、[集成契约](../system/integration.md)和[故障排查](troubleshooting.md)使用。以下示例用于 Linux 主机上的 Docker Compose + 主机 Nginx；Sub2API、PostgreSQL 和 TLS 证书需提前准备。镜像需自行构建，本仓库不承诺预发布镜像。
+配合[配置参考](configuration.md)、[集成契约](../system/integration.md)和[故障排查](troubleshooting.md)使用。以下示例用于 Linux 主机上的 Docker Compose + 主机 Nginx；Sub2API、PostgreSQL 和 TLS 证书需提前准备。Linux amd64 可选用发布附件中的镜像或在开发机构建。
 
 边界：Sub2API 只用官方镜像；生产机不运行 Node.js、npm 或 Docker 构建；不得覆盖 `.env`、`config.json`、`data/`。
+
+## 4.0.0 控制台和中继切换至 Rust
+
+适用于已完成 3.11 数据库授权和配置目录准备的实例。先检查配置版本 11、状态版本 2、请求策略版本 1，确认自动任务空闲、HTTP 审计写入队列、旧中继发件箱与隔离区均为空。旧版待投递记录须先在原服务完成投递。保留现有 `.env`、`runtime-config/config.json`、`data/`、代理和宿主机服务。
+
+在本地构建或下载发布镜像，核对校验值后在目标机加载。按本版 `compose.yml` 更新两个镜像引用、中继命令与健康探针，移除旧的 Node 堆参数。保留目标机网络、卷、端口、权限与资源限制。切换中继时现有 WebSocket 会短暂断开，请安排客户端重连。
+
+```bash
+docker compose config --quiet
+docker compose up -d --no-build --no-deps --pull never --wait operations-console
+docker compose exec -T operations-console probe console
+# 确认控制台健康、任务和审计正常，再检查旧中继发件箱与隔离区。
+docker compose up -d --no-build --no-deps --pull never --wait ws-audit-relay
+docker compose exec -T ws-audit-relay probe relay
+```
+
+检查两个服务的 `/health`、容器重启和内存状态、Docker DNS、登录与静态资源。确认资源采样继续增长，审计投递成功且没有积压。更早版本请先按相应章节准备。
+
+## 3.11.2 活动页与玻璃控件
+
+从 3.11.1 升级只需更新控制台，数据库、配置和中继无需变更。确认自动任务空闲、审计发件箱和隔离区为空，核验镜像后仅替换控制台镜像引用。执行 `docker compose up -d --no-build --no-deps --pull never operations-console`。检查健康状态、静态资源、活动翻页和导航点按。需要回滚时将控制台镜像切回 3.11.1 并执行同一命令，保留现有配置和数据。
 
 ## 3.11.1 审计查询与移动端操作
 
@@ -161,15 +182,16 @@ npm ci
 npm run typecheck
 npm test
 npm run build
-docker buildx build --platform linux/amd64 -t sub2api-operations-console:3.11.1 --load .
-docker save sub2api-operations-console:3.11.1 | gzip > sub2api-operations-console-3.11.1-amd64.tar.gz
-scp sub2api-operations-console-3.11.1-amd64.tar.gz root@目标服务器:/tmp/
+npm run test:integration
+docker buildx build --platform linux/amd64 -t sub2api-operations-console:4.0.0 --load .
+docker save sub2api-operations-console:4.0.0 | gzip > sub2api-operations-console-4.0.0-amd64.tar.gz
+scp sub2api-operations-console-4.0.0-amd64.tar.gz root@目标服务器:/tmp/
 ```
 
 ## 服务器启动
 
 ```bash
-gzip -dc /tmp/sub2api-operations-console-3.11.1-amd64.tar.gz | docker load
+gzip -dc /tmp/sub2api-operations-console-4.0.0-amd64.tar.gz | docker load
 cd /opt/sub2api-ops
 sudo ./deploy/install-operations-console.sh --no-build
 ```

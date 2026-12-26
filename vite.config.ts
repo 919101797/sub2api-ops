@@ -36,6 +36,6 @@ export default defineConfig({
     maxWorkers: 4,
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
-    include: ['../server/**/*.test.ts', './src/**/*.test.ts', './src/**/*.test.tsx'],
+    include: ['./src/**/*.test.ts', './src/**/*.test.tsx'],
   },
 })

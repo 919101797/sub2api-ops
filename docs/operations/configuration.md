@@ -8,7 +8,7 @@
 - [`.env.example`](../../.env.example)：Compose 部署，使用 Docker DNS 和 HTTPS。
 - [`config.example.json`](../../config.example.json)：格式版本 11，包含一个关闭的示例账号，用户峰谷策略也关闭。
 
-本地通过 `NODE_OPTIONS='--env-file=.env' npm run dev` 加载；Compose 通过每个服务的 `environment` 分别注入所需变量。请注意 `.env` 的端口设置和 Compose 的容器内部端口不是同一层。
+本地通过 `node --env-file=.env --run dev` 加载；Compose 通过每个服务的 `environment` 分别注入所需变量。请注意 `.env` 的端口设置和 Compose 的容器内部端口不是同一层。
 
 ## 控制台环境变量
 
@@ -63,7 +63,7 @@ Relay 的 `PROMPT_CAPTURE_SECRET` 必须与控制台一致。上游不得指向�
 
 ## 业务配置
 
-完整字段以[配置模板](../../config.example.json)和 [`server/config.ts`](../../server/config.ts)为准，不支持旧版本格式。
+完整字段以[配置模板](../../config.example.json)和 [`src/config.rs`](../../src/config.rs)为准，不支持旧版本格式。
 
 | 区域 | 关键字段与约束 |
 | --- | --- |

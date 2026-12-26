@@ -4,18 +4,18 @@
 
 | 编号 | 规格 | 实现范围 | 最小测试 |
 | --- | --- | --- | --- |
-| 001 | [管理员鉴权](./001-管理员鉴权.md) | `auth.ts`、`routes.ts`、`oauth.ts`、`ws-relay/config.ts`、Compose | `npx vitest run server/auth.test.ts server/ws-relay/config.test.ts web/src/lib/revocation.test.ts web/src/lib/oauth.test.ts web/src/App.test.tsx` |
-| 002 | [周期重置](./002-周期重置同步.md) | `automation/engine.ts`、`automation/reset-credit.ts`、`store.ts`、`sub2api-client.ts` | `npx vitest run server/automation/estimation.test.ts server/automation/engine.test.ts server/sub2api-client.test.ts` |
-| 003 | [容量同步](./003-动态容量同步.md) | `automation/` | `npx vitest run server/automation` |
-| 004 | [配置管理](./004-配置管理.md) | `config.ts`、`atomic-json.ts`、`store.ts`、`SettingsPage.tsx`、`runtime-control/`、`RuntimeSettingsPanel.tsx` | `npx vitest run server/config.test.ts server/store.test.ts server/routes.test.ts web/src/pages/SettingsPage.test.tsx server/runtime-control web/src/components/RuntimeSettingsPanel.test.tsx && npm run test:runtime` |
-| 005 | [用量分析](./005-账号用量分析.md) | `analytics.ts`、`sub2api-client.ts`、`AccountAnalyticsPanel.tsx` | `npx vitest run server/analytics.test.ts server/sub2api-client.test.ts` |
-| 006 | [提示词审计](./006-提示词审计.md) | `prompt-audit/`、`InputHealthPage.tsx` | `npx vitest run server/prompt-audit server/routes.test.ts web/src/pages/InputHealthPage.test.tsx` |
-| 007 | [WebSocket 中继](./007-WebSocket审计中继.md) | `ws-relay/` | `npx vitest run server/ws-relay` |
-| 008 | [控制台交互](./008-控制台交互与信息层级.md) | `server/security-headers.ts`、`web/src/components/`、`pages/`、`styles/`、`lib/accountSearch.ts` | `npx vitest run server/routes.test.ts server/automation/engine.test.ts web/src/App.test.tsx web/src/components/AppShell.test.tsx web/src/components/LiquidGlass.test.tsx web/src/components/SelectionRail.test.tsx web/src/components/Appearance.test.ts web/src/components/VisualHero.test.tsx web/src/components/SceneLifecycle.test.tsx web/src/components/scenes/legendStory.test.ts web/src/components/scenes/moonFrame.test.ts web/src/components/scenes/mythStory.test.ts web/src/components/scenes/cosmicTextures.test.ts web/src/components/scenes/sceneInteraction.test.ts web/src/components/scenes/cosmicTravel.test.ts web/src/uiCommentary.test.ts web/src/pages/OverviewPage.test.tsx web/src/pages/AccountsPage.test.tsx web/src/pages/InputHealthPage.test.tsx web/src/pages/ActivityPage.test.tsx web/src/pages/SettingsPage.test.tsx web/src/pages/ResourcesPage.test.tsx` |
-| 009 | [用户峰谷限流策略](./009-用户并发时段策略.md) | `automation/engine.ts`、`sub2api-client.ts`、`SettingsPage.tsx` | `npx vitest run server/automation server/config.test.ts server/sub2api-client.test.ts` |
-| 010 | [SSE 出口压缩](./010-SSE出口压缩.md) | `deploy/codex-compression-proxy.mjs`、Nginx | `npm run test:compression && npx vitest run server/prompt-audit/routes.test.ts` |
-| 011 | [独立资源监控](./011-独立资源监控.md) | `deploy/resource-monitor/`、`server/resource-monitor/`、`ResourcesPage.tsx`、`ResourceTrend.tsx` | `python3 -m unittest discover -s deploy/resource-monitor && npx vitest run server/resource-monitor web/src/pages/ResourcesPage.test.tsx` |
-| 012 | [用户请求大小限制](./012-用户请求大小限制.md) | `request-limits/`、`ws-relay/`、`RequestLimitsPanel.tsx` | `npx vitest run server/request-limits server/ws-relay web/src/components/RequestLimitsPanel.test.tsx` |
+| 001 | [管理员鉴权](./001-管理员鉴权.md) | `src/auth.rs`、`src/console.rs`、`compose.yml` | `npm run test:integration && npx vitest run web/src/lib/revocation.test.ts web/src/lib/oauth.test.ts` |
+| 002 | [周期重置](./002-周期重置同步.md) | `src/engine/reset.rs`、`src/store.rs`、`src/client.rs` | `cargo test --locked --test engine && npm run test:integration` |
+| 003 | [容量同步](./003-动态容量同步.md) | `src/engine/capacity.rs`、`src/client.rs` | `cargo test --locked --test engine && npm run test:integration` |
+| 004 | [配置管理](./004-配置管理.md) | `src/config.rs`、`src/store.rs`、`src/resources.rs`、`deploy/runtime-control/`、`SettingsPage.tsx` | `cargo test --locked --test contracts && npm run test:runtime && npx vitest run web/src/pages/SettingsPage.test.tsx` |
+| 005 | [用量分析](./005-账号用量分析.md) | `src/analytics.rs`、`src/client.rs`、`src/sql/`、`AccountAnalyticsPanel.tsx` | `npm run test:integration` |
+| 006 | [提示词审计](./006-提示词审计.md) | `src/audit/`、`src/sql/`、`server/prompt-audit/schema.sql`、`InputHealthPage.tsx` | `cargo test --locked --lib && npm run test:integration` |
+| 007 | [WebSocket 中继](./007-WebSocket审计中继.md) | `src/gateway/ws.rs`、`src/gateway/outbox.rs` | `npm run test:integration` |
+| 008 | [控制台交互](./008-控制台交互与信息层级.md) | `src/console.rs`、`src/engine/`、`web/src/` | `npx vitest run && npm run test:integration` |
+| 009 | [用户峰谷限流策略](./009-用户并发时段策略.md) | `src/engine/mod.rs`、`src/engine/holidays.txt`、`src/client.rs`、`SettingsPage.tsx` | `cargo test --locked --test engine && npm run test:integration` |
+| 010 | [SSE 出口压缩](./010-SSE出口压缩.md) | `deploy/codex-compression-proxy.mjs`、`src/audit/`、`deploy/nginx-sub2api-prompt-audit.conf` | `npm run test:compression && npm run test:integration` |
+| 011 | [独立资源监控](./011-独立资源监控.md) | `deploy/resource-monitor/`、`src/resources.rs`、`ResourcesPage.tsx`、`ResourceTrend.tsx` | `npm run test:monitor && cargo test --locked --test contracts && npx vitest run web/src/pages/ResourcesPage.test.tsx` |
+| 012 | [用户请求大小限制](./012-用户请求大小限制.md) | `src/policy.rs`、`src/gateway/`、`RequestLimitsPanel.tsx` | `cargo test --locked --test contracts --test gateway && npm run test:integration` |
 
 ## 如何验收
 

@@ -1,6 +1,6 @@
 # Sub2API 集成契约
 
-Ops 使用现有 Sub2API 的管理 API 和数据库，没有捆绑或派生 Sub2API 服务。接口适配入口是 [`server/sub2api-client.ts`](../../server/sub2api-client.ts)，共享 UI 契约见 [`shared/contracts.ts`](../../shared/contracts.ts)。
+Ops 使用现有 Sub2API 的管理 API 和数据库，没有捆绑或派生 Sub2API 服务。接口适配入口是 [`src/client.rs`](../../src/client.rs)，共享 UI 契约见 [`shared/contracts.ts`](../../shared/contracts.ts)。
 
 ## 管理 API
 

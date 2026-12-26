@@ -10,10 +10,16 @@ export interface GlassHandle {
   preview(index: number | null): void
 }
 
+export type LensMotion = 'press' | 'track'
+
 export function useLens(index: number, count: number, material?: GlassProps['material'], knob = false) {
   const rail = useRef<HTMLDivElement>(null)
   const { material: m, scene } = useGlass(material)
-  const control = useRef({ move: (_x: number, _y = 0.5) => {}, rest: () => {}, select: (_x: number) => {} })
+  const control = useRef({
+    move: (_x: number, _y = 0.5, _motion: LensMotion = 'track') => {},
+    rest: () => {},
+    select: (_x: number) => {},
+  })
   const current = useRef(index)
   const interrupt = useRef<(() => void) | null>(null)
   useLayoutEffect(() => {
@@ -21,6 +27,7 @@ export function useLens(index: number, count: number, material?: GlassProps['mat
     const lens = bar.querySelector<HTMLElement>('.lg-tab-lens')!
     const plane = bar.querySelector<HTMLElement>('.lg-plane')!
     const { reduce, watch } = observations()
+    let motion: LensMotion | undefined
     let visible = true,
       held = false,
       completingLift = false,
@@ -70,6 +77,7 @@ export function useLens(index: number, count: number, material?: GlassProps['mat
       stop()
       drop()
       goal = pos.x = Math.max(0, current.current)
+      motion = undefined
       held = completingLift = false
       pos.v = press.x = press.v = previous = amplitude = 0
       bar.removeAttribute('data-lifted')
@@ -123,9 +131,13 @@ export function useLens(index: number, count: number, material?: GlassProps['mat
       }
       const dt = time ? clamp((now - time) / 1000, 0.001, 0.045) : 1 / 90
       time = now
-      advance(pos, goal, dt, held ? 106 : m.tension, held ? 0.98 : 0.82)
+      // 轻点从现有位置和速度起步。只有越过拖动阈值才用快速跟手弹簧。
+      const gliding = motion === 'press' || (!knob && motion !== 'track')
+      if (gliding) advance(pos, goal, dt, m.tension * (knob ? 0.88 : 0.7), 0.85)
+      else advance(pos, goal, dt, held ? 106 : m.tension, held ? 0.98 : 0.82)
       advance(press, held || completingLift ? 1 : 0, dt, m.tension * 1.34, 0.75)
-      if (press.x >= 0.9) completingLift = false
+      // 跨多格时，在进入目标槽位后才收拢镜片。
+      if (press.x >= 0.9 && (!gliding || Math.abs(goal - pos.x) < 0.42)) completingLift = false
       const velocity = pos.v * step,
         accel = (velocity - previous) / dt
       previous = velocity
@@ -173,21 +185,26 @@ export function useLens(index: number, count: number, material?: GlassProps['mat
         })
       } else drop()
       if (pos.x !== goal || press.x !== (held ? 1 : 0) || Math.abs(amplitude) > 0.001) queue()
-      else time = 0
+      else {
+        time = 0
+        if (!held) motion = undefined
+      }
     }
     function queue() {
       if (!visible || document.hidden || reduce.matches || !w) return
       if (!frame) frame = requestAnimationFrame(update)
     }
-    function move(x: number, y = 0.5) {
+    function move(x: number, y = 0.5, nextMotion: LensMotion = 'track') {
       if (!held) {
         if (!visible || document.hidden) return
         measure()
         completingLift = false
         held = true
-        time = 0
+        if (!frame) time = 0
         if (!reduce.matches) bar.setAttribute('data-lifted', '')
       }
+      motion = nextMotion
+      if (motion === 'track') completingLift = false
       const next = clamp(x, 0, knob ? 1 : count - 1)
       if (press.x === 1 && pos.x === next && goal === next && pointerY === clamp(y)) return
       goal = next
@@ -207,7 +224,9 @@ export function useLens(index: number, count: number, material?: GlassProps['mat
       rest,
       select: (x) => {
         // 轻点可能在首帧前已松开。选中立即生效，沿当前弹簧继续浮起再落下。
-        completingLift = !knob && !held && current.current >= 0 && x >= 0 && press.x < 0.9
+        const tapped = motion === 'press' && (slider || !held)
+        const selectedTab = !knob && !held && (motion !== 'track' || press.x < 0.9)
+        completingLift = current.current >= 0 && x >= 0 && (tapped || selectedTab)
         current.current = x
         if (!held || reduce.matches) rest()
       },

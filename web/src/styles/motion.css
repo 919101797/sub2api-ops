@@ -19,7 +19,7 @@
 .dialog-layer.is-closing .dialog-panel { animation: scale-in 180ms ease reverse both; }
 .dialog-layer--drawer.is-closing .dialog-panel, .dialog-layer--wide.is-closing .dialog-panel { animation: drawer-in 180ms ease reverse both; }
 .appearance-popover, .prompt-time-range__popover, .ops-select__menu { animation: scale-in 220ms var(--ease-spring) both; }
-.event-list, [role="tabpanel"]:not([hidden]), .save-notice, .form-error, .job-notice { animation: page-enter 260ms var(--ease-spring) both; }
+[role="tabpanel"]:not([hidden]), .save-notice, .form-error, .job-notice { animation: page-enter 260ms var(--ease-spring) both; }
 .login-card { animation: page-enter 600ms var(--ease-spring) both; }
 .login-card { animation-delay: 80ms; }
 button svg, summary svg { transition: transform 200ms var(--ease-spring); }

@@ -87,6 +87,66 @@ it.each([
   expect(bar.style.getPropertyValue('--lg-contour')).toBe('')
   expect(vi.getTimerCount()).toBe(0)
 })
+it.each([
+  { name: '主导航', Rail: GlassTabBar },
+  { name: '文字 Tab', Rail: GlassSegmentedControl },
+])('LG-03d $name 轻点跨槽时先浮起再靠近，连续选择沿途折返，拖动仍跟手', ({ Rail }) => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+  const items = ['一', '二', '三', '四'].map((label) => ({ value: label, label }))
+  const change = vi.fn()
+  const view = (value: string) => <Rail items={items} value={value} onChange={change} />
+  const app = render(view('一'))
+  const bar = app.container.querySelector<HTMLElement>('.lg-tab-bar')!
+  const lens = bar.querySelector<HTMLElement>('.lg-tab-lens')!
+  const first = screen.getByRole('button', { name: '一' })
+  const last = screen.getByRole('button', { name: '四' })
+  Object.defineProperties(bar, { clientWidth: { value: 408 }, clientHeight: { value: 44 } })
+  Object.defineProperties(lens, { offsetWidth: { value: 100 }, offsetHeight: { value: 38 } })
+  vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 408, 44))
+  const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: 354, clientY: 22 }
+  const x = () => parseFloat(lens.style.transform.split('(')[1]!) - 4
+  const lift = () => Number(lens.style.getPropertyValue('--lg-lift'))
+  fireEvent.pointerDown(last, pointer)
+  vi.advanceTimersByTime(16)
+  expect(x()).toBeGreaterThan(0)
+  expect(x()).toBeLessThan(16)
+  fireEvent.pointerMove(last, { ...pointer, clientX: 352 })
+  vi.advanceTimersByTime(48)
+  expect(x()).toBeGreaterThan(25)
+  expect(x()).toBeLessThan(135)
+  expect(change).not.toHaveBeenCalled()
+  const beforeRelease = x()
+  fireEvent.pointerUp(last, pointer)
+  fireEvent.click(last)
+  app.rerender(view('四'))
+  expect(change).toHaveBeenCalledExactlyOnceWith('四')
+  expect(x()).toBe(beforeRelease)
+  vi.advanceTimersByTime(64)
+  expect(x()).toBeGreaterThan(beforeRelease)
+  expect(x()).toBeLessThan(255)
+  expect(lift()).toBeGreaterThan(0.78)
+  const turning = x()
+  const back = { ...pointer, clientX: 54 }
+  fireEvent.pointerDown(first, back)
+  vi.advanceTimersByTime(16)
+  expect(Math.abs(x() - turning)).toBeLessThan(34)
+  fireEvent.pointerUp(first, back)
+  fireEvent.click(first)
+  app.rerender(view('一'))
+  vi.advanceTimersByTime(800)
+  expect(x()).toBeCloseTo(0)
+  expect(lift()).toBe(0)
+  expect(vi.getTimerCount()).toBe(0)
+  fireEvent.pointerDown(first, back)
+  fireEvent.pointerMove(first, pointer)
+  vi.advanceTimersByTime(64)
+  expect(x()).toBeGreaterThan(280)
+  fireEvent.pointerCancel(first, pointer)
+  vi.advanceTimersByTime(800)
+  expect(change).toHaveBeenCalledTimes(2)
+  expect(x()).toBeCloseTo(0)
+  expect(vi.getTimerCount()).toBe(0)
+})
 it('滑动预览、反向和取消均不提交，松手只选择一次', () => {
   const choose = vi.fn()
   render(
@@ -145,6 +205,46 @@ it.each([false, true])('LG-04a 进度与镜片共用有效行程，减少动态 
     expect(progress()).toBe(value === 60 ? 100 : 0)
     expect(center()).toBe(value === 60 ? 323 : 23)
   }
+  expect(vi.getTimerCount()).toBe(0)
+})
+it.each(['开关', '滑块'])('LG-04b 轻点%s有完整的浮起和收拢，数值先于动画生效', (name) => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
+  const slider = name === '滑块'
+  const change = vi.fn()
+  const view = (on: boolean) => slider
+    ? <GlassSlider value={on ? 100 : 0} onValueChange={change} />
+    : <GlassSwitch checked={on} onCheckedChange={change} />
+  const app = render(view(false))
+  const bar = app.container.querySelector<HTMLElement>('.lg-knob')!
+  const lens = bar.querySelector<HTMLElement>('.lg-tab-lens')!
+  const input = screen.getByRole(slider ? 'slider' : 'switch')
+  const pad = slider ? 0 : 3
+  const travel = slider ? 300 : 24
+  bar.style.setProperty('--lg-pad', pad + 'px')
+  Object.defineProperties(bar, { clientWidth: { value: slider ? 346 : 56 }, clientHeight: { value: 44 } })
+  Object.defineProperties(lens, { offsetWidth: { value: slider ? 46 : 26 }, offsetHeight: { value: 26 } })
+  const progress = () => (parseFloat(lens.style.transform.split('(')[1]!) - pad) / travel
+  const pointer = { pointerId: 3, isPrimary: true, button: 0, clientX: travel }
+  fireEvent.pointerDown(input, pointer)
+  if (slider) {
+    fireEvent.change(input, { target: { value: 100 } })
+    app.rerender(view(true))
+    vi.advanceTimersByTime(32)
+    expect(progress()).toBeLessThan(0.25)
+  }
+  fireEvent.pointerUp(input, pointer)
+  if (!slider) {
+    fireEvent.click(input)
+    app.rerender(view(true))
+  }
+  expect(change).toHaveBeenCalledExactlyOnceWith(slider ? 100 : true)
+  vi.advanceTimersByTime(64)
+  expect(progress()).toBeGreaterThan(0)
+  expect(progress()).toBeLessThan(0.85)
+  expect(Number(lens.style.getPropertyValue('--lg-lift'))).toBeGreaterThan(0.5)
+  vi.advanceTimersByTime(800)
+  expect(progress()).toBeCloseTo(1)
+  expect(lens.style.getPropertyValue('--lg-lift')).toBe('0')
   expect(vi.getTimerCount()).toBe(0)
 })
 it('开关可取消拖动，滑块保留原生步长，忙碌按钮不能触发', () => {

@@ -68,7 +68,8 @@ export function GlassSwitch({
     const active = gesture.current
     if (!active || active.id !== e.pointerId) return
     const dx = e.clientX - active.x
-    if (Math.abs(dx) > 3) active.moved = true
+    if (!active.moved && Math.abs(dx) <= 3) return
+    active.moved = true
     const pos = clamp(active.from + dx / active.travel)
     control.current.move(pos)
     return pos >= 0.5
@@ -112,7 +113,7 @@ export function GlassSwitch({
             ignore.current = true
           }
           e.currentTarget.setPointerCapture?.(e.pointerId)
-          control.current.move(Number(checked))
+          control.current.move(Number(checked), 0.5, 'press')
         }}
         onPointerMove={move}
         onPointerUp={finish}
@@ -151,9 +152,9 @@ export function GlassSlider({
 }: SliderProps) {
   const pos = (n: number) => clamp((n - min) / (max - min || 1))
   const { rail, control, interrupt } = useLens(pos(value), 2, material, true)
-  const down = useRef(false)
+  const down = useRef<{ x: number; id: number; moved: boolean } | null>(null)
   function end() {
-    down.current = false
+    down.current = null
     interrupt.current = null
     control.current.rest()
   }
@@ -172,17 +173,23 @@ export function GlassSlider({
           disabled={disabled}
           onChange={(event) => {
             const n = event.currentTarget.valueAsNumber
-            if (down.current) control.current.move(pos(n))
+            if (down.current) control.current.move(pos(n), 0.5, down.current.moved ? 'track' : 'press')
             onValueChange(n)
           }}
           onPointerDown={(event) => {
-            if (disabled || event.button !== 0) return
+            if (disabled || event.button !== 0 || down.current) return
             event.currentTarget.setPointerCapture?.(event.pointerId)
-            down.current = true
+            down.current = { x: event.clientX, id: event.pointerId, moved: false }
             interrupt.current = () => {
-              down.current = false
+              down.current = null
             }
-            control.current.move(pos(value))
+            control.current.move(pos(value), 0.5, 'press')
+          }}
+          onPointerMove={(event) => {
+            const active = down.current
+            if (active && active.id === event.pointerId && Math.abs(event.clientX - active.x) > 4)
+              active.moved = true
+            props.onPointerMove?.(event)
           }}
           onPointerUp={end}
           onLostPointerCapture={end}

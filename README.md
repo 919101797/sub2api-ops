@@ -13,7 +13,7 @@
 
 Ops 作为独立服务接入已有 Sub2API，复用它的管理员身份、管理 API 和 PostgreSQL。它负责让额度变化、分配结果和审计记录可观察、可复核，不修改 Sub2API 镜像，也不重置 OpenAI 上游额度。本项目由社区独立维护，不是 Sub2API 官方组件。
 
-3.11.1 的导航、分段选择与表单共用独立的 [Liquid Glass React](liquid-glass-react/README.md)。源码包包含组件库、Storybook、光学实验室与接入 Skill，业务页面通过包入口使用。升级前请看[部署准备](docs/operations/deployment.md#准备)和[更新日志](CHANGELOG.md)。
+4.0.0 的导航、分段选择与表单共用独立的 [Liquid Glass React](liquid-glass-react/README.md)。源码包包含组件库、Storybook、光学实验室与接入 Skill，业务页面通过包入口使用。升级前请看[部署准备](docs/operations/deployment.md#准备)和[更新日志](CHANGELOG.md)。
 
 ## 能做什么
 
@@ -31,11 +31,11 @@ Ops 作为独立服务接入已有 Sub2API，复用它的管理员身份、管�
 | 输入审计 | HTTP 采集、WebSocket 中继、会话关联、受限媒体存储与留存清理 |
 | 运维界面 | 九套交互场景、明暗模式、移动布局，以及减弱动态效果支持 |
 
-技术栈：Node.js 24 LTS、Fastify、React 19、TypeScript、Vite、Vitest、PostgreSQL、Docker Compose。
+技术栈：Rust 1.96、Tokio、Axum、Node.js 24 LTS（前端构建和测试）、React 19、TypeScript、Vite、Vitest、PostgreSQL、Docker Compose。
 
 ## 开始使用
 
-**前置条件：Node.js 24.15+（24 LTS）、npm、已有的 Sub2API 及其 PostgreSQL。** 审计会访问上游 `content_moderation_logs` 等表，并要求创建自己的 `sub2api_ops` schema；空数据库无法替代完整的 Sub2API 环境。先按[数据库准备](docs/operations/deployment.md#数据库准备)完成授权。
+**前置条件：Rust 1.96、Node.js 24.15+（24 LTS）、npm、已有的 Sub2API 及其 PostgreSQL。** 审计会访问上游 `content_moderation_logs` 等表，并要求创建自己的 `sub2api_ops` schema；空数据库无法替代完整的 Sub2API 环境。先按[数据库准备](docs/operations/deployment.md#数据库准备)完成授权。
 
 ```bash
 git clone https://github.com/919101797/sub2api-ops.git
@@ -53,20 +53,20 @@ chmod 600 .env runtime-config/config.json
 ```bash
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-NODE_OPTIONS='--env-file=.env' npm run dev
+node --env-file=.env --run dev
 ```
 
-访问 <http://localhost:5173/ops/>，使用 **Sub2API 管理员账号**登录。没有内置管理员密码。`config.example.json` 的账号和用户峰谷策略默认关闭；配置真实账号、分组并确认分配参数后再启用。Windows PowerShell 命令见[开发指南](docs/development/setup.md)。
+访问 <http://localhost:5173/ops/>，使用 **Sub2API 管理员账号**登录。没有内置管理员密码。`config.example.json` 的账号和用户峰谷策略默认关闭；配置真实账号、分组并确认分配参数后再启用。Windows 请使用 WSL2，详见[开发指南](docs/development/setup.md)。
 
-只做源码开发与自动化测试时，无需数据库或生产凭据：
+本地回归需要 Python 3、PyYAML 和 Docker。集成检查会临时启动 PostgreSQL，无需生产凭据。
 
 ```bash
 npm --prefix liquid-glass-react ci
 npm ci
 npm run typecheck
 npm test
-python3 -m unittest discover -s deploy/resource-monitor
 npm run build
+npm run test:integration
 ```
 
 完整部署需要自备 Sub2API、PostgreSQL、Docker 网络和 HTTPS 反向代理，仓库不包含这些外部服务的镜像或数据。生产镜像在开发机或 CI 构建，服务器仅加载并以 `--no-build` 启动，详见[部署指南](docs/operations/deployment.md)。

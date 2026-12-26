@@ -81,8 +81,8 @@ WS_RELAY_HOST_PORT=${WS_RELAY_HOST_PORT:-3003}
 services_healthy() {
   curl --fail --silent "http://127.0.0.1:${OPS_HOST_PORT}/health" >/dev/null \
     && curl --fail --silent "http://127.0.0.1:${WS_RELAY_HOST_PORT}/health" >/dev/null \
-    && docker exec sub2api-operations-console node -e "require('node:dns').promises.lookup('sub2api').catch(() => process.exit(1))" \
-    && docker exec sub2api-ws-audit-relay node -e "require('node:dns').promises.lookup('sub2api').catch(() => process.exit(1))"
+    && docker exec sub2api-operations-console getent hosts sub2api >/dev/null \
+    && docker exec sub2api-ws-audit-relay getent hosts sub2api >/dev/null
 }
 
 wait_for_services() {

@@ -4,7 +4,7 @@
 
 ## 提交问题
 
-在 [Issues](https://github.com/919101797/sub2api-ops/issues) 描述预期与实际行为、最小复现步骤、Ops 提交或版本、Node.js / 浏览器 / Sub2API 版本，以及已脱敏的错误信息。功能建议请描述使用场景和期望结果。
+在 [Issues](https://github.com/919101797/sub2api-ops/issues) 描述预期与实际行为、最小复现步骤、Ops 提交或版本、Rust / Node.js / 浏览器 / Sub2API 版本，以及已脱敏的错误信息。功能建议请描述使用场景和期望结果。
 
 安全漏洞和凭据泄漏使用[安全政策](SECURITY.md)中的私密渠道。不要在公开 Issue、PR、截图和日志中附上真实 `.env`、数据库导出、Cookie、邮箱、API Key 或用户审计正文。
 

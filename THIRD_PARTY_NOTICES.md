@@ -23,16 +23,12 @@
 
 `web/src/assets/myth-stories/` 中的远景盘古形象、女娲侧影与银蓝云纱材质由本次任务使用内置 image_gen 工具生成，PNG 保留透明度并在项目本地打包。完整提示词见同目录 `prompts.json`。人物仅作分层素材，云纱舒展、星光路径与织补由代码按可逆进度绘制；不引用真实人物照片。
 
-## 直接运行依赖
+## 页面直接运行依赖
 
 应用与组件库依赖按各自的锁文件记录。各软件包内的许可声明及字体授权继续有效。
 
 | 软件包 | 锁定版本 | 许可 |
 | --- | --- | --- |
-| `@fastify/helmet` | 13.1.0 | MIT |
-| `@fastify/rate-limit` | 11.2.0 | MIT |
-| `@fastify/secure-session` | 8.3.0 | MIT |
-| `@fastify/static` | 10.1.3 | MIT |
 | `@fontsource-variable/manrope` | 5.3.2 | OFL-1.1 |
 | `@fontsource/ibm-plex-mono` | 5.3.2 | OFL-1.1 |
 | `@heroicons/react` | 2.2.0 | MIT |
@@ -40,18 +36,83 @@
 | `@internationalized/date` | 3.12.4 | Apache-2.0 |
 | `@marsidev/react-turnstile` | 1.6.0 | MIT |
 | `@tanstack/react-query` | 5.101.4 | MIT |
-| `chinese-days` | 1.5.9 | MIT |
-| `fastify` | 5.12.0 | MIT |
 | `lucide-react` | 1.33.0 | ISC |
 | `motion` | 13.2.0 | MIT |
-| `pg` | 8.23.0 | MIT |
 | `react` | 19.2.8 | MIT |
 | `react-aria-components` | 1.23.0 | Apache-2.0 |
 | `react-dom` | 19.2.8 | MIT |
 | `react-router-dom` | 7.18.2 | MIT |
 | `react-select` | 5.10.2 | MIT |
-| `stream-json` | 3.9.0 | BSD-3-Clause |
-| `ws` | 8.21.3 | MIT |
-| `zod` | 4.4.3 | MIT |
 
 图标标识可能涉及各品牌商标，软件许可证不授予商标使用权。生成素材不表示任何人物、机构或任务对本项目的认可。
+
+## 服务端直接依赖
+
+以下版本和许可取自 `Cargo.lock` 和 Cargo 包元数据。构建、开发与测试使用的依赖分别记录在 Cargo 和 npm 锁文件。
+
+| Rust 包 | 锁定版本 | 许可 |
+| --- | --- | --- |
+| `anyhow` | 1.0.105 | MIT OR Apache-2.0 |
+| `async-compression` | 0.4.55 | MIT OR Apache-2.0 |
+| `async-stream` | 0.3.6 | MIT |
+| `axum` | 0.8.9 | MIT |
+| `base64` | 0.22.1 | MIT OR Apache-2.0 |
+| `bytes` | 1.12.2 | MIT |
+| `chrono` | 0.4.46 | MIT OR Apache-2.0 |
+| `chrono-tz` | 0.10.4 | MIT OR Apache-2.0 |
+| `crypto_secretbox` | 0.1.1 | Apache-2.0 OR MIT |
+| `deadpool-postgres` | 0.14.2 | MIT OR Apache-2.0 |
+| `fs2` | 0.4.3 | MIT/Apache-2.0 |
+| `futures-util` | 0.3.34 | MIT OR Apache-2.0 |
+| `hex` | 0.4.3 | MIT OR Apache-2.0 |
+| `hyper` | 1.13.1 | MIT |
+| `hyper-rustls` | 0.27.11 | Apache-2.0 OR ISC OR MIT |
+| `hyper-util` | 0.1.22 | MIT |
+| `libc` | 0.2.192 | MIT OR Apache-2.0 |
+| `memchr` | 2.8.4 | Unlicense OR MIT |
+| `memmap2` | 0.9.12 | MIT OR Apache-2.0 |
+| `percent-encoding` | 2.3.2 | MIT OR Apache-2.0 |
+| `regex` | 1.13.2 | MIT OR Apache-2.0 |
+| `reqwest` | 0.12.28 | MIT OR Apache-2.0 |
+| `rusqlite` | 0.37.0 | MIT |
+| `rustls` | 0.23.49 | Apache-2.0 OR ISC OR MIT |
+| `serde` | 1.0.230 | MIT OR Apache-2.0 |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 |
+| `sha1` | 0.10.7 | MIT OR Apache-2.0 |
+| `sha2` | 0.10.9 | MIT OR Apache-2.0 |
+| `subtle` | 2.6.1 | BSD-3-Clause |
+| `tempfile` | 3.27.0 | MIT OR Apache-2.0 |
+| `tokio` | 1.55.0 | MIT |
+| `tokio-postgres` | 0.7.19 | MIT OR Apache-2.0 |
+| `tokio-util` | 0.7.20 | MIT |
+| `tower` | 0.5.3 | MIT |
+| `tower-http` | 0.6.11 | MIT |
+| `url` | 2.5.9 | MIT OR Apache-2.0 |
+| `uuid` | 1.30.0 | Apache-2.0 OR MIT |
+| `yawc` | 0.5.0 | MPL-2.0 |
+
+## chinese-days
+
+`src/engine/holidays.txt` 取自 chinese-days 1.5.9 的 holidays 日期。
+
+MIT License
+
+Copyright (c) 2024 Yawei sun
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -19,10 +19,16 @@
 .event-copy time { margin-left: auto; font: 500 12px var(--mono); color: var(--muted); }
 .event-copy > strong { font-size: 15px; font-weight: 550; line-height: 1.7; overflow-wrap: anywhere; }
 .event-account { display: block; color: var(--muted); font-size: 12px; margin-top: 6px; }
-.button.evidence-toggle { margin-top: 8px; font-size: 12px; }
+.evidence-toggle {
+  display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 8px; margin: 2px 0 -8px -8px;
+  border-radius: 12px; background: transparent; color: var(--action-ink); font-size: 13px; font-weight: 550;
+}
+.evidence-toggle:is(:hover, :focus-visible) { background: var(--surface-hover); }
+.timeline-frame .lg-pagination { border-top: 1px solid var(--line); padding: 14px 0 0; }
+.timeline-frame .lg-pagination .lg-button { min-height: 44px; min-width: 44px; }
 .evidence-toggle svg { transition: transform 220ms var(--ease-spring); }
 .evidence-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
-.event-copy pre { padding: 16px; background: var(--inset); border: 1px solid var(--rim); border-radius: 16px; color: var(--text-body); font-size: 12px; line-height: 1.7; overflow: auto; }
+.event-copy pre { max-height: min(45dvh, 26rem); padding: 16px; background: var(--inset); border: 1px solid var(--rim); border-radius: 16px; color: var(--text-body); font-size: 12px; line-height: 1.7; overflow: auto; }
 .settings-masthead {
   position: sticky; top: var(--bar-height); z-index: 12;
   margin: -10px 0 12px; padding-block: 10px;

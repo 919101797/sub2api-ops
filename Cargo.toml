@@ -1,0 +1,55 @@
+[package]
+name = "ops"
+version = "4.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+anyhow = "1"
+async-compression = { version = "0.4", features = ["tokio","gzip","brotli","zstd"] }
+async-stream = "0.3"
+axum = "0.8"
+base64 = "0.22"
+bytes = "1"
+chrono = {version="0.4", features=["serde"]}
+chrono-tz = "0.10"
+crypto_secretbox = {version="0.1", features=["std"]}
+deadpool-postgres = "0.14"
+futures-util = { version = "0.3", features = ["sink"] }
+hex = "0.4"
+libc = "0.2"
+hyper = {version="1",features=["client","http1"]}
+hyper-rustls = {version="0.27",default-features=false,features=["http1","webpki-tokio","ring","tls12"]}
+hyper-util = {version="0.1", features=["tokio","client-legacy","http1"]}
+memchr = "2"
+fs2 = "0.4"
+memmap2 = "0.9"
+sha1 = "0.10"
+percent-encoding = "2"
+regex = "1"
+reqwest = { version = "0.12", default-features=false, features=["rustls-tls","json","stream"] }
+rustls = {version="0.23",default-features=false,features=["ring","std","tls12"]}
+rusqlite = {version="0.37",features=["bundled"]}
+serde = { version="1",features=["derive"] }
+serde_json = { version="1",features=["raw_value","preserve_order"] }
+sha2 = "0.10"
+subtle = "2"
+tempfile = "3"
+tokio = {version="1",features=["full"]}
+tokio-postgres = {version="0.7",features=["with-serde_json-1"]}
+tokio-util = {version="0.7",features=["io"]}
+tower = {version="0.5",features=["util"]}
+tower-http = {version="0.6",features=["fs"]}
+url = "2"
+uuid = { version="1",features=["v4"] }
+yawc = {version="0.5", features=["axum"]}
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+lto = "thin"

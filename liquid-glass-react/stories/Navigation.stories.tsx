@@ -84,6 +84,14 @@ export const Segments: StoryObj = {
     await expect(autumn).toHaveFocus()
     await expect(autumn).toHaveAttribute('aria-pressed', 'true')
     await expect(summer).toHaveAttribute('aria-pressed', 'false')
+    // LG-03d：不等首轮动画结束就点回另一端，最终选择以最后一次操作为准。
+    const spring = canvas.getByRole('button', { name: '春' })
+    const winter = canvas.getByRole('button', { name: '冬' })
+    await userEvent.click(spring)
+    await expect(spring).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(winter)
+    await expect(winter).toHaveAttribute('aria-pressed', 'true')
+    await expect(spring).toHaveAttribute('aria-pressed', 'false')
   },
 }
 export const Buttons: StoryObj = {

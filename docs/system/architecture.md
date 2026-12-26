@@ -6,16 +6,32 @@
 
 | 组件 | 端口 | 职责 |
 | --- | --- | --- |
-| `operations-console` | `3002 -> 8080` | Fastify、React、自动化、分析、HTTP 审计 |
+| `operations-console` | `3002 -> 8080` | Rust 控制台、React 静态页面、自动化、分析、HTTP 审计 |
 | `ws-audit-relay` | `3003 -> 8090` | HTTP 用户请求大小网关、WebSocket 转发、持久发件箱、流式审计投递 |
 | `sub2api-runtime-control.service` | 本机 Unix socket | 白名单修改 Sub2API 连接池及内存，持久化与失败恢复 |
 | `sub2api-resource-monitor.service` | 无网络监听 | 宿主机每 15 秒独立采样，SQLite 保留 7 天 |
 
-代码：`routes.ts` 管理接口；`auth.ts` 会话；`automation/` 重置与容量；`analytics.ts` 聚合；`prompt-audit/` 输入审计；`ws-relay/` 实时中继；`resource-monitor/` 只读资源查询；`shared/contracts.ts` 与 `shared/resources.ts` 前后端契约。
+两个容器分别启动 `src/bin/console.rs` 与 `src/bin/relay.rs`。二者保留各自的内存限制、凭据、连接池和健康检查，用 `probe console` 与 `probe relay` 检查进程可达性。控制台的降级状态需要另查 `/health` 中的任务与审计字段。
+
+| 实现入口 | 职责 |
+| --- | --- |
+| `src/console.rs`、`src/auth.rs`、`src/client.rs` | 管理 API、管理员身份复核、共享令牌换发和上游调用 |
+| `src/config.rs`、`src/store.rs`、`src/engine/` | 配置 v11、状态 v2、重置卡和订阅重置、容量估计、余量分配与峰谷策略 |
+| `src/analytics.rs`、`src/cache.rs`、`src/db.rs`、`src/sql/` | 在途查询合并、限时缓存、参数绑定和 PostgreSQL 聚合 |
+| `src/audit/` | 有界采集队列、脱敏、图片、逐轮关联、留存和清理 |
+| `src/resources.rs` | 阻塞线程串行查询只读 SQLite，运行参数经 Unix socket 提交 |
+| `src/policy.rs`、`src/gateway/` | 用户策略、HTTP 上传与 SSE、WebSocket 换窗、持久化和流式重投 |
+| `shared/contracts.ts`、`shared/resources.ts`、`tests/integration.mjs` | 页面数据类型及跨语言接口回归 |
+
+资源历史读取在同一个只读 SQLite 事务中取得首末采样和曲线。曲线只解析需要聚合的指标，最新快照保留全部字段。相同时间范围的请求合并执行，最近一次成功结果缓存 15 秒。执行权由阻塞线程持有，客户端断开后也要等当前查询结束才能启动下一次扫描。
+
+HTTP 上传按解压后的字节数校验，合并为至多 128 KiB 的批次写入私有匿名文件。写入结束后，Responses 请求只读映射文件。没有 `"agent"` 标记时跳过解析，否则逐项扫描 `input`，内容确实需要调整时才写出副本。审计解析借用已有正文，跳过历史项，仅构建最后一项的对象。
+
+WebSocket 客户端每次处理一条完整消息，完成落盘和转发后才继续读取。多个连接按[解码内存预算](../specs/012-用户请求大小限制.md#大消息接收与内存)调节读取速度。发件箱写入串行执行，磁盘同步时不占用索引锁。文件发布和索引登记由同一工作线程完成。大于 1 MiB 的审计投递先发请求头，收到 `100 Continue` 后流式读取文件，提前收到 `204` 就跳过正文。等待临时响应最多 1 秒，整次投递最多 5 秒。
 
 ## 网页与玻璃渲染
 
-控制台通过 `file:liquid-glass-react` 依赖独立包 [@liquid-glass/react](../../liquid-glass-react/README.md)。应用只导入包公开的 ESM、类型和样式。Vite 统一解析宿主的 React 与 react-select，避免开发链接引入两份实例。网页构建、测试和类型检查先编译组件库。Docker 构建单独安装组件库的锁定依赖，运行镜像只保留应用编译产物和生产依赖。
+控制台通过 `file:liquid-glass-react` 依赖仓库内独立包 [@liquid-glass/react](../../liquid-glass-react/README.md)。应用只导入包公开的 ESM、类型和样式。Vite 统一解析宿主的 React 与 react-select，避免开发链接引入两份实例。网页构建、测试和类型检查先编译组件库。Docker 在仓库内 分别安装锁定依赖，最终镜像只复制二进制、静态页面和第三方声明。
 
 `AppearanceProvider` 提供明暗模式和一个稳定的 `environment` 场景。`VisualHero` 在完成帧混合后调用 `present(canvas)`，卸载时通知清空。只有活动镜片取样局部纹理。环境图只提供反射，网页正文仍由浏览器合成。没有背景画布时也可以独立操作。详见[光学与兼容性](../../liquid-glass-react/DESIGN.md)。
 

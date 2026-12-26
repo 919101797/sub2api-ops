@@ -9,7 +9,7 @@ import {
   type Ref,
 } from 'react'
 import { GlassLayer, type GlassProps } from './surface.js'
-import { useLens, type GlassHandle } from './lens.js'
+import { useLens, type GlassHandle, type LensMotion } from './lens.js'
 import { clamp } from './optics.js'
 
 type LinkProps = Omit<ComponentProps<'a'>, 'ref'> & { href: string }
@@ -51,7 +51,7 @@ function Rail<T extends string>({
   const previewed = useRef<HTMLElement | null>(null)
   const skipClick = useRef(0)
   const tab = (i: number) => rail.current?.querySelectorAll<HTMLElement>('.lg-tab')[i]
-  function preview(x: number | null, y?: number) {
+  function preview(x: number | null, y?: number, motion: LensMotion = 'track') {
     const target = x === null ? null : (tab(Math.round(x)) ?? null)
     if (previewed.current !== target) {
       previewed.current?.removeAttribute('data-preview')
@@ -59,7 +59,7 @@ function Rail<T extends string>({
       previewed.current = target
     }
     if (x === null) control.current.rest()
-    else control.current.move(x, y)
+    else control.current.move(x, y, motion)
   }
   useImperativeHandle(ref, () => ({ preview }))
   function down(e: PointerEvent<HTMLDivElement>) {
@@ -89,13 +89,14 @@ function Rail<T extends string>({
       skipClick.current = performance.now() + 460
     }
     button.setPointerCapture?.(e.pointerId)
-    preview(from, (e.clientY - rect.top) / rect.height)
+    preview(from, (e.clientY - rect.top) / rect.height, 'press')
   }
   function track(e: PointerEvent<HTMLDivElement>) {
     const state = drag.current
     if (!state || e.pointerId !== state.id) return
     const dx = e.clientX - state.x
-    if (Math.abs(dx) > 4) state.moved = true
+    if (!state.moved && Math.abs(dx) <= 4) return state.from
+    state.moved = true
     const x = clamp(state.from + dx / state.width, 0, items.length - 1)
     preview(x, (e.clientY - state.top) / state.height)
     return Math.round(x)

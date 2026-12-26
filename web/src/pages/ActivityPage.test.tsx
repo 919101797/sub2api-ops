@@ -1,9 +1,50 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ActivityPage } from './ActivityPage'
 import { dashboardFixture } from '@/test/fixtures'
 afterEach(cleanup)
 describe('ActivityPage', () => {
+  it('场景-008-56a：500 条活动只挂载当前页，按需读证据，筛选和计数覆盖所有页', () => {
+    const dashboard = dashboardFixture()
+    const format = vi.fn(() => ({ note: '只在展开后格式化' }))
+    dashboard.events = Array.from({ length: 500 }, (_, index) => ({
+      ...dashboard.events[index % 4]!,
+      id: String(index + 1), summary: '记录 ' + (index + 1), details: { toJSON: format },
+    }))
+    const app = render(<ActivityPage dashboard={dashboard} />)
+    const rows = () => screen.getAllByRole('listitem')
+    const next = () => fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+    expect(format).not.toHaveBeenCalled()
+    expect(rows()).toHaveLength(20)
+    expect(screen.getByRole('button', { name: '全部活动' })).toHaveTextContent('500')
+    expect(screen.getByRole('button', { name: '执行成功' })).toHaveTextContent('250')
+    expect(screen.getByRole('button', { name: '上一页' })).toBeDisabled()
+    next()
+    expect(screen.getByRole('list')).toHaveFocus()
+    expect(rows()[0]).toHaveTextContent('记录 21')
+    expect(screen.queryByText('记录 1')).toBeNull()
+    expect(format).not.toHaveBeenCalled()
+    fireEvent.click(screen.getAllByRole('button', { name: '决策证据' })[0]!)
+    expect(screen.getByText(/只在展开后格式化/)).toBeVisible()
+    expect(format).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '执行成功' }))
+    expect(rows()[0]).toHaveTextContent('记录 1')
+    next()
+    fireEvent.click(screen.getByRole('button', { name: '全部活动' }))
+    next()
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索活动' }), { target: { value: '记录 500' } })
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]).toHaveTextContent('记录 500')
+    expect(screen.queryByRole('button', { name: '下一页' })).toBeNull()
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索活动' }), { target: { value: '' } })
+    next()
+    next()
+    app.rerender(<ActivityPage dashboard={{ ...dashboard, events: dashboard.events.slice(0, 21) }} />)
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]).toHaveTextContent('记录 21')
+    expect(screen.getByRole('button', { name: '下一页' })).toBeDisabled()
+    expect(format).toHaveBeenCalledTimes(1)
+  })
   it('场景-008-10/79：组合关键词、类别与关注筛选，并可恢复空结果', () => {
     render(<ActivityPage dashboard={dashboardFixture()} />)
     const success = screen.getByRole('button', { name: '执行成功' })

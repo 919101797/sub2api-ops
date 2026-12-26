@@ -20,7 +20,7 @@ curl -i http://127.0.0.1:3003/health
 | 现象 | 定位与处理 |
 | --- | --- |
 | `EBADENGINE` 或 jsdom 启动错误 | 使用 Node.js 24.15+ 的 24 LTS，检查 `node --version`；切换后重新 `npm ci` |
-| 缺少环境变量、Zod 校验失败 | 本地命令使用 `NODE_OPTIONS='--env-file=.env'`，填写全部占位符；Compose 检查各服务的 `environment` 映射 |
+| 缺少环境变量、配置校验失败 | 本地命令使用 `node --env-file=.env --run dev`，填写全部占位符；Compose 检查各服务的 `environment` 映射 |
 | `SESSION_KEY_BASE64 must decode to exactly 32 bytes` | 重新生成 32 字节随机值的 Base64；不是任意 32 字符字符串 |
 | 找不到 `runtime-config/config.json` | 从模板首次创建，或设置有效的 `CONFIG_PATH`；不要覆盖已有真实配置 |
 | 数据库 `relation does not exist` / schema 检查失败 | 确认连接的是已初始化的 Sub2API 库，上游审核表存在，并已应用 Ops schema |
