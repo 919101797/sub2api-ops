@@ -9,7 +9,8 @@ export default defineConfig({
   plugins: [react()],
   ssr: { noExternal: ['@ops/liquid-glass-ui'] },
   resolve: {
-    dedupe: ['react', 'react-dom', 'react-select', '@emotion/react'],
+    // 独立发行包有自己的 node_modules，UI SDK 必须复用宿主的 React。
+    dedupe: ['react', 'react-dom', '@ui-sdk/react', '@ui-sdk/core', 'react-select', '@emotion/react'],
     alias: {
       '@': fileURLToPath(new URL('./web/src', import.meta.url)),
       '@shared': fileURLToPath(new URL('./shared', import.meta.url)),
@@ -34,6 +35,8 @@ export default defineConfig({
   test: {
     // Bound concurrent jsdom work so layout-heavy UI suites do not starve async assertions.
     maxWorkers: 4,
+    // 与发行流水线的场景渲染测试预算一致。
+    testTimeout: 20_000,
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['./src/**/*.test.ts', './src/**/*.test.tsx'],
