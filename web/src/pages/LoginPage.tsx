@@ -10,10 +10,13 @@ import { api } from '@/lib/api'
 import { beginOAuth, consumeOAuthCallback } from '@/lib/oauth'
 import { AppearanceControl, SceneBackdrop, useAppearance } from '@/components/Appearance'
 import { BrandMark } from '@/components/BrandMark'
+import { useMediaQuery } from '@/components/useMediaQuery'
 import { Button, GlassInput } from '@/components/ui'
 
 export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: SessionUser) => void }) {
   const { resolvedTheme } = useAppearance()
+  // 验证框最小宽度 300px，卡片两侧的边距、边框与内边距共 68px。
+  const compactChallenge = useMediaQuery('(width < 368px)')
   const config = useQuery({ queryKey: ['auth-config'], queryFn: api.authConfig, staleTime: 300_000 })
   const [challenge, setChallenge] = useState<{ tempToken: string; maskedEmail: string } | null>(null)
   const [turnstileToken, setTurnstileToken] = useState('')
@@ -23,6 +26,10 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: Session
   )
   const turnstile = useRef<TurnstileInstance>(null)
   const oauthHandled = useRef(false)
+
+  useEffect(() => {
+    setTurnstileToken('')
+  }, [compactChallenge, resolvedTheme])
 
   const settle = (result: LoginResponse) => {
     if (result.status === 'authenticated') onAuthenticated(result.user)
@@ -71,6 +78,7 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: Session
 
   const submitLogin = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (config.data?.turnstileEnabled && !turnstileToken) return
     setError('')
     const form = new FormData(event.currentTarget)
     login.mutate({
@@ -177,7 +185,8 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: Session
                     siteKey={config.data.turnstileSiteKey}
                     onSuccess={setTurnstileToken}
                     onExpire={() => setTurnstileToken('')}
-                    options={{ theme: resolvedTheme, size: 'flexible' }}
+                    className={compactChallenge ? 'auth-challenge--compact' : undefined}
+                    options={{ theme: resolvedTheme, size: compactChallenge ? 'compact' : 'flexible' }}
                   />
                 )}
                 {error && (

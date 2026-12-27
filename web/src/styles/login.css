@@ -1,4 +1,4 @@
-.login-layout { position: relative; isolation: isolate; min-height: 100dvh; display: grid; align-items: center; }
+.login-layout { position: relative; isolation: isolate; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; overflow-x: clip; }
 .login-masthead { position: absolute; inset: 0 0 auto; padding: 24px clamp(28px, 4.5vw, 92px); display: flex; align-items: center; justify-content: space-between; z-index: 1; }
 .login-tools button { padding-inline: 20px; }
 .login-panel { padding: 110px max(7vw, (100% - 1240px) / 2) 66px; }
@@ -16,6 +16,7 @@
 .auth-divider span { white-space: nowrap; }
 .oauth-progress { min-height: 72px; margin-top: 28px; padding: 0 18px; display: flex; align-items: center; gap: 11px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface-soft); color: var(--olive-dark); font-size: 13px; }
 .auth-form { margin-top: 31px; display: flex; flex-direction: column; gap: 18px; }
+.auth-challenge--compact { align-self: center; }
 .auth-form label { display: grid; gap: 8px; font-weight: 550; font-size: 13px; }
 .auth-form .glass-input { height: 46px; }
 .auth-form input { font-size: 15px; }
