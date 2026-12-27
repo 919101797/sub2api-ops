@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { GlassSwitch, GlassSegmentedControl } from '@liquid-glass/react'
+import { Switch } from '@ops/liquid-glass-ui'
+import { SelectionRail } from './SelectionRail'
 import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -55,7 +56,7 @@ describe('AppShell mobile swipe navigation', () => {
     expect(header.getByRole('navigation', { name: '主导航' })).toBeVisible()
     expect(header.getByRole('button', { name: '快速跳转' })).toBeVisible()
     expect(screen.queryByRole('complementary')).toBeNull()
-    expect(document.querySelector('canvas')).toBeNull()
+    expect(document.querySelector('.visual-hero canvas')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '外观设置' }))
     const dialog = within(screen.getByRole('dialog', { name: '外观设置' }))
     expect(dialog.queryByRole('group', { name: '静态背景' })).toBeNull()
@@ -86,22 +87,16 @@ describe('AppShell mobile swipe navigation', () => {
         expect(symbol).toHaveAttribute('fill', 'currentColor')
         expect(symbol).toHaveAttribute('aria-hidden', 'true')
       }
-      expect(nav.querySelector('.lg-tab-bar-glass')).toHaveAttribute('aria-hidden', 'true')
-      expect(nav.querySelectorAll('.lg-plane')).toHaveLength(1)
-      expect(nav.querySelector('.lg-tab-lens')).toHaveAttribute('aria-hidden', 'true')
+      expect(nav.querySelectorAll('[data-glass-host] > canvas')).toHaveLength(2)
+      expect(nav.querySelector('[data-glass-highlight]')).toHaveAttribute('aria-hidden', 'true')
       expect(links[0]).toHaveAttribute('aria-current', 'page')
-      const bar = links[0]!.closest<HTMLElement>('.lg-tab-bar')!
-      vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 8, 360, 52))
-      fireEvent.pointerMove(links[1]!, { clientX: 110, clientY: 34 })
-      await waitFor(() => expect(bar.style.getPropertyValue('--light-x')).toBe('90px'))
-      fireEvent.pointerLeave(bar)
-      expect(bar.style.getPropertyValue('--light-x')).toBe('')
+      expect(nav.querySelectorAll('a[aria-current]')).toHaveLength(1)
     }
     expect(screen.getByRole('button', { name: '快速跳转' })).toHaveTextContent('搜索')
     expect(screen.getByRole('button', { name: '外观设置' })).toHaveTextContent('外观')
     fireEvent.click(screen.getByRole('button', { name: '快速跳转' }))
     expect(screen.queryByText('Enter 打开')).toBeNull()
-    expect(screen.getByRole('textbox', { name: '搜索功能' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '搜索功能' })).toHaveFocus())
   })
 
   it('场景-008-68a：手机底栏只给玻璃底层着色，不在组件库的前景轮廓上覆盖遮罩', () => {
@@ -109,7 +104,7 @@ describe('AppShell mobile swipe navigation', () => {
     sheet.replaceSync(readFileSync('web/src/styles/glass.css', 'utf8'))
     const mobile = Array.from(sheet.cssRules).filter((rule): rule is CSSStyleRule =>
       rule instanceof CSSStyleRule && rule.selectorText.includes('.mobile-nav'))
-    expect(mobile.some(rule => rule.style.getPropertyValue('--lg-tint'))).toBe(true)
+    expect(mobile.some(rule => rule.style.getPropertyValue('--bar-tint'))).toBe(true)
     for (const { selectorText, style } of mobile) {
       expect(selectorText).not.toMatch(/\.module-bar[^,]*::before/)
       if (!style.getPropertyValue('backdrop-filter')) continue
@@ -129,7 +124,7 @@ describe('AppShell mobile swipe navigation', () => {
     expect(links).toHaveLength(6)
     expect(links[3]).toHaveAttribute('href', '/ops/activity')
     // 模拟六个 80px 宽的标签，jsdom 本身没有布局和指针捕获。
-    const bar = links[0]!.closest<HTMLElement>('.lg-tab-bar')!
+    const bar = links[0]!.closest<HTMLElement>('[data-glass-host]')!
     bar.style.padding = '4px 8.5px'
     Object.defineProperty(bar, 'clientWidth', { value: 497 })
     vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 497, 62))
@@ -213,7 +208,7 @@ describe('AppShell mobile swipe navigation', () => {
     fireEvent.touchMove(workspace, { touches: [touch(1, 210, 286)] })
     expect(document.querySelector('.workspace__inner')).toHaveClass('workspace__inner--dragging')
     expect((document.querySelector('.workspace__inner') as HTMLElement).style.getPropertyValue('--page-drag-x')).toBe('-90px')
-    expect(mobile.querySelector('.lg-tab-bar')).toHaveAttribute('data-lifted')
+    expect(mobile.querySelector('[data-glass-host]')).toHaveAttribute('data-lifted')
     expect(within(mobile).getByRole('link', { name: '活动' })).toHaveAttribute('data-preview')
     fireEvent.touchEnd(workspace, { changedTouches: [touch(1, 210, 286)], touches: [] })
     expect(screen.getByLabelText('当前路径')).toHaveTextContent('/settings')
@@ -242,10 +237,10 @@ describe('AppShell mobile swipe navigation', () => {
     const nav = screen.getByRole('navigation', { name: '移动端导航' })
     fireEvent.touchStart(workspace, { touches: [touch(1, 300, 280)] })
     fireEvent.touchMove(workspace, { touches: [touch(1, 105, 282)] })
-    expect(nav.querySelector('.lg-tab-bar')).toHaveAttribute('data-lifted')
+    expect(nav.querySelector('[data-glass-host]')).toHaveAttribute('data-lifted')
     expect(within(nav).getByRole('link', { name: '资源' })).toHaveAttribute('data-preview')
     fireEvent.touchCancel(workspace)
-    expect(nav.querySelector('.lg-tab-bar')).not.toHaveAttribute('data-lifted')
+    expect(nav.querySelector('[data-glass-host]')).not.toHaveAttribute('data-lifted')
     expect(nav.querySelector('[data-preview]')).toBeNull()
     expect(within(nav).getByRole('link', { name: '设置' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByLabelText('当前路径')).toHaveTextContent('/settings')
@@ -280,8 +275,8 @@ describe('AppShell mobile swipe navigation', () => {
       <AppearanceProvider initialPreference={{ theme: 'light', style: 'plain' }}>
         <MemoryRouter initialEntries={['/activity']}>
           <AppShell user={user} onLogout={vi.fn()}>
-            <GlassSwitch checked onCheckedChange={vi.fn()} aria-label="自动执行" />
-            <GlassSegmentedControl items={['日', '周'].map(label => ({ label, value: label }))} value="日" onChange={vi.fn()} />
+            <Switch checked onChange={vi.fn()} aria-label="自动执行" />
+            <SelectionRail name="周期" items={['日', '周'].map(label => ({ label, value: label }))} value="日" onChange={vi.fn()} />
             <CurrentPath />
           </AppShell>
         </MemoryRouter>
@@ -356,8 +351,8 @@ describe('AppShell mobile swipe navigation', () => {
     const dialog = screen.getByRole('dialog', { name: '外观设置' })
     expect(dialog).toBeInTheDocument()
     expect(dialog.parentElement).toBe(document.body)
-    expect(dialog.querySelector(':scope > .lg-glass')).toHaveAttribute('aria-hidden', 'true')
-    expect(dialog.querySelectorAll('.lg-tab-lens')).toHaveLength(1)
+    expect(dialog.querySelector(':scope > canvas[aria-hidden="true"]')).toHaveAttribute('aria-hidden', 'true')
+    expect(dialog.querySelectorAll('[data-glass-highlight]')).toHaveLength(1)
     const theme = document.documentElement.dataset.theme
     fireEvent.click(within(dialog).getByRole('button', { name: '关闭场景' }))
     expect(document.querySelector('.visual-hero')).toBeNull()
@@ -413,11 +408,11 @@ describe('AppShell mobile swipe navigation', () => {
     expect(screen.getByLabelText('当前路径')).toHaveTextContent('/activity')
   })
 
-  it('场景-008-01：通过快捷键检索功能并跳转到所选页面', () => {
+  it('场景-008-01：通过快捷键检索功能并跳转到所选页面', async () => {
     render(<AppearanceProvider initialPreference={{ theme: 'light', style: 'orbital' }}><MemoryRouter><AppShell user={user} onLogout={vi.fn()}><CurrentPath /></AppShell></MemoryRouter></AppearanceProvider>)
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
     const search = screen.getByRole('textbox', { name: '搜索功能' })
-    expect(search).toHaveFocus()
+    await waitFor(() => expect(search).toHaveFocus())
     fireEvent.change(search, { target: { value: '活动' } })
     fireEvent.keyDown(search, { key: 'Enter' })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

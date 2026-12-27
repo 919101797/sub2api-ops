@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile'
 import { SiGithub, SiGoogle } from '@icons-pack/react-simple-icons'
-import { GlassLayer, GlassToolbar } from '@liquid-glass/react'
+import { GlassLayer } from '@ops/liquid-glass-ui'
 import { LoaderCircle } from 'lucide-react'
 
 import type { LoginResponse, OAuthTokenInput, SessionUser } from '@shared/contracts'
@@ -96,13 +96,13 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: (user: Session
             Sub2API <span className="brand-suffix">Ops</span>
           </strong>
         </div>
-        <GlassToolbar className="login-tools">
+        <div className="login-tools" data-glass-host="">
+          <GlassLayer swell={false} />
           <AppearanceControl />
-        </GlassToolbar>
+        </div>
       </header>
       <section className="login-panel">
         <div className="login-card">
-          <GlassLayer edge />
           {oauthCallbackActive ? (
             <>
               <div className="login-card__heading">

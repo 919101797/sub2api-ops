@@ -7,7 +7,7 @@ export default defineConfig({
   root: 'web',
   base: process.env.VITE_BASE_PATH || '/ops/',
   plugins: [react()],
-  ssr: { noExternal: ['@liquid-glass/react'] },
+  ssr: { noExternal: ['@ops/liquid-glass-ui'] },
   resolve: {
     dedupe: ['react', 'react-dom', 'react-select', '@emotion/react'],
     alias: {
@@ -23,7 +23,7 @@ export default defineConfig({
   server: {
     port: 5173,
     fs: {
-      allow: ['web', 'shared', 'node_modules', 'liquid-glass-react/dist', 'liquid-glass-react/style.css']
+      allow: ['web', 'shared', 'node_modules', 'liquid-glass-react/dist']
         .map(path => fileURLToPath(new URL(path, import.meta.url))),
     },
     proxy: {

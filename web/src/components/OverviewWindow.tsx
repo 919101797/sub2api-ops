@@ -1,4 +1,3 @@
-import { GlassLayer } from '@liquid-glass/react'
 import { useState, type ReactNode } from 'react'
 import { SelectionRail } from './SelectionRail'
 
@@ -22,7 +21,6 @@ export function OverviewWindow({ tools, feedback, ...panes }: OverviewPanes) {
   }
   return (
     <div className="overview-window">
-      <GlassLayer edge />
       <div className="window-toolbar">
         <SelectionRail
           name="总览内容"

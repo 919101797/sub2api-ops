@@ -24,8 +24,8 @@
   border-radius: 12px; background: transparent; color: var(--action-ink); font-size: 13px; font-weight: 550;
 }
 .evidence-toggle:is(:hover, :focus-visible) { background: var(--surface-hover); }
-.timeline-frame .lg-pagination { border-top: 1px solid var(--line); padding: 14px 0 0; }
-.timeline-frame .lg-pagination .lg-button { min-height: 44px; min-width: 44px; }
+.timeline-frame .pagination { display: flex; align-items: center; justify-content: center; gap: 14px; border-top: 1px solid var(--line); padding: 14px 0 0; }
+.timeline-frame .pagination .button { min-height: 44px; min-width: 44px; }
 .evidence-toggle svg { transition: transform 220ms var(--ease-spring); }
 .evidence-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .event-copy pre { max-height: min(45dvh, 26rem); padding: 16px; background: var(--inset); border: 1px solid var(--rim); border-radius: 16px; color: var(--text-body); font-size: 12px; line-height: 1.7; overflow: auto; }

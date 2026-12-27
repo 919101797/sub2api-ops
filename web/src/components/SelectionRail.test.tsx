@@ -29,7 +29,7 @@ it('场景-008-21：快速选择最后一项，两组控件保持独立选中状
     'aria-pressed',
     'true',
   )
-  expect(usage.querySelector('.lg-tab-lens')).toHaveAttribute('aria-hidden', 'true')
+  expect(usage.querySelector('[data-glass-highlight]')).toHaveAttribute('aria-hidden', 'true')
 })
 
 const items = [{ value: 'account', label: '账号' }, { value: 'jobs', label: '任务' }]

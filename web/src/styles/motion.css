@@ -12,12 +12,8 @@
 .workspace__inner--enter-previous { animation-name: page-previous; }
 .workspace__inner--dragging { animation: none; transform: translateX(var(--page-drag-x, 0px)); opacity: var(--page-drag-opacity, 1); }
 .workspace__inner--snapping { animation: none; transform: translateX(var(--page-drag-x, 0px)); opacity: var(--page-drag-opacity, 1); transition: transform 360ms var(--ease-spring), opacity 360ms; }
-.dialog-layer { animation: fade-in 200ms ease both; }
-.dialog-panel { animation: scale-in 260ms var(--ease-spring) both; }
-.dialog-layer--drawer .dialog-panel, .dialog-layer--wide .dialog-panel { animation: drawer-in 360ms var(--ease-spring) both; }
-.dialog-layer.is-closing { animation: fade-in 180ms ease reverse both; }
-.dialog-layer.is-closing .dialog-panel { animation: scale-in 180ms ease reverse both; }
-.dialog-layer--drawer.is-closing .dialog-panel, .dialog-layer--wide.is-closing .dialog-panel { animation: drawer-in 180ms ease reverse both; }
+.dialog-panel--drawer, .dialog-panel--wide { animation: drawer-in 360ms var(--ease-spring) both; }
+.dialog-panel--drawer.is-closing, .dialog-panel--wide.is-closing { animation: drawer-in 180ms ease reverse both; }
 .appearance-popover, .prompt-time-range__popover, .ops-select__menu { animation: scale-in 220ms var(--ease-spring) both; }
 [role="tabpanel"]:not([hidden]), .save-notice, .form-error, .job-notice { animation: page-enter 260ms var(--ease-spring) both; }
 .login-card { animation: page-enter 600ms var(--ease-spring) both; }

@@ -1,4 +1,6 @@
 import { createRoot } from 'react-dom/client'
-import { Lab } from './Lab.js'
+import '../dist/style.css'
+import './demo.css'
+import { Demo } from './Demo'
 
-createRoot(document.getElementById('root')!).render(<Lab />)
+createRoot(document.getElementById('root')!).render(<Demo />)

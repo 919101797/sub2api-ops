@@ -38,7 +38,7 @@
 .workspace { position: relative; z-index: 1; min-width: 0; padding: 22px clamp(28px, 6.6vw, 148px) 30px; container: workspace / inline-size; }
 .workspace__inner { max-width: 1320px; margin: auto; min-width: 0; outline: none; }
 .workspace[data-page="overview"] { padding-top: 0; }
-/* 大窗口只在上沿计算折射，长列表不参与位移贴图的生成。 */
+/* 长列表使用静态阅读面，避免给整页创建折射图层。 */
 .workspace-sheet, .overview-window, .login-card, .account-detail {
   position: relative; isolation: isolate; border-radius: 32px;
   background:
@@ -114,7 +114,7 @@
 .skin-choice-label { display: flex; justify-content: center; gap: 7px; align-items: center; margin-top: 9px; }.skin-choice-label strong { font-size: 13px; font-weight: 500; }
 .appearance-skin-options button[aria-pressed="true"] .skin-preview { border-color: var(--surface-control); box-shadow: 0 0 0 2px var(--action-ink); }
 .appearance-skin-options button[aria-pressed="true"] .skin-choice-label { color: var(--action-ink); }
-.command-input { margin: 18px 18px 8px; }
+.command-input { width: calc(100% - 36px); margin: 18px 18px 8px; }
 .command-results { padding: 4px 12px 14px; max-height: 48dvh; overflow: auto; }
 .command-results small { display: block; overflow-wrap: anywhere; color: var(--muted); }
 .command-results span { overflow-wrap: anywhere; }

@@ -13,7 +13,7 @@
 
 Ops 作为独立服务接入已有 Sub2API，复用它的管理员身份、管理 API 和 PostgreSQL。它负责让额度变化、分配结果和审计记录可观察、可复核，不修改 Sub2API 镜像，也不重置 OpenAI 上游额度。本项目由社区独立维护，不是 Sub2API 官方组件。
 
-4.0.0 的导航、分段选择与表单共用独立的 [Liquid Glass React](liquid-glass-react/README.md)。源码包包含组件库、Storybook、光学实验室与接入 Skill，业务页面通过包入口使用。升级前请看[部署准备](docs/operations/deployment.md#准备)和[更新日志](CHANGELOG.md)。
+4.1.0 的登录与六个业务页面采用 [Liquid Glass UI](liquid-glass-react/README.md)。构建时使用随源码提供的组件和样式，不依赖外部组件服务器。
 
 ## 能做什么
 

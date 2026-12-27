@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
-import { GlassDialog } from '@liquid-glass/react'
+import { GlassDialog, GlassDialogContent, GlassDialogTitle } from '@ops/liquid-glass-ui'
 import { Button, GlassInput } from './ui'
 
 export function Dialog({
@@ -10,32 +10,36 @@ export function Dialog({
   kind = 'modal',
   className = '',
   busy = false,
+  initialFocus = 'content',
 }: {
   children: ReactNode | ((dismiss: () => void) => ReactNode)
   title: string
   onClose: () => void
   kind?: 'modal' | 'drawer' | 'wide'
   className?: string
+  initialFocus?: string
   busy?: boolean
 }) {
+  const [closing, setClosing] = useState(false)
+  const close = () => {
+    if (busy || closing) return
+    setClosing(true)
+  }
   return (
-    <GlassDialog
-      title={title}
-      onClose={onClose}
-      busy={busy}
-      closeDelay={180}
-      layerClassName={`dialog-layer dialog-layer--${kind}`}
-      className={`dialog-panel ${className}`}
-      renderHeader={(titleId, close) => (
+    <GlassDialog open={!closing} onOpenChangeComplete={open => { if (!open) onClose() }} onOpenChange={(next, details) => {
+      if (busy) details.cancel()
+      else if (!next) close()
+    }}>
+      <GlassDialogContent dim={0.36} initialFocus={initialFocus}
+        className={`dialog-panel dialog-panel--${kind} ${closing ? 'is-closing' : ''} ${className}`}>
         <header className="dialog-heading">
-          <h2 id={titleId}>{title}</h2>
+          <GlassDialogTitle>{title}</GlassDialogTitle>
           <Button variant="quiet" disabled={busy} aria-label={`关闭${title}`} onClick={close}>
             <X size={19} aria-hidden="true" />
           </Button>
         </header>
-      )}
-    >
-      {children}
+        {typeof children === 'function' ? children(close) : children}
+      </GlassDialogContent>
     </GlassDialog>
   )
 }
@@ -61,7 +65,7 @@ export function ConfirmDialog({
 }) {
   const [value, setValue] = useState('')
   return (
-    <Dialog title={title} onClose={onClose} busy={Boolean(busy)}>
+    <Dialog title={title} initialFocus="[data-autofocus]" onClose={onClose} busy={Boolean(busy)}>
       {(dismiss) => (
         <>
           <div className="confirmation-body">

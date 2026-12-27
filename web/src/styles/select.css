@@ -20,7 +20,7 @@ div.ops-select__control {
 /* 菜单挂在 body 下，避免在弹窗和滚动面板内被裁切。 */
 body .ops-select__menu-portal { z-index: 150; }
 .ops-select__menu {
-  --lg-tint: color-mix(in srgb, var(--surface-drawer) 96%, transparent);
+  background: color-mix(in srgb, var(--surface-drawer) 96%, transparent);
   isolation: isolate; margin-block: 6px; border-radius: 21px; color: var(--ink);
   box-shadow: var(--shadow-overlay);
 }
@@ -41,3 +41,10 @@ body .ops-select__menu-portal { z-index: 150; }
   .ops-select__menu .ops-select__option { min-height: 44px; }
   .ops-select__input-container input { font-size: 16px; }
 }
+
+.choice-menu { width: auto; min-width: 0; }
+.choice-menu [data-slot="select-label"] { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.choice-menu [role=combobox] { height: 43px; color: var(--ink); padding-inline: 15px; gap: 8px; }
+[data-slot="select-popup"] { color: var(--ink); }
+[popover][data-slot^="select-"] { border: 0; outline: none; }
+[popover][data-slot="select-positioner"] { background: transparent; padding: 0; }

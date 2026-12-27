@@ -1,4 +1,3 @@
-import { GlassLayer } from '@liquid-glass/react'
 import { useCallback, useMemo, useState } from 'react'
 import type { ResourcePoint } from '@shared/resources'
 import { useQuery } from '@tanstack/react-query'
@@ -103,7 +102,6 @@ export function ResourcesPage() {
         }
       />
       <div className="workspace-sheet resources-page">
-        <GlassLayer edge />
         <div id="runtime-parameters" hidden={!parameters}>
           <RuntimeSettingsPanel active={parameters} />
         </div>

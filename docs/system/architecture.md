@@ -31,11 +31,9 @@ WebSocket 客户端每次处理一条完整消息，完成落盘和转发后才�
 
 ## 网页与玻璃渲染
 
-控制台通过 `file:liquid-glass-react` 依赖仓库内独立包 [@liquid-glass/react](../../liquid-glass-react/README.md)。应用只导入包公开的 ESM、类型和样式。Vite 统一解析宿主的 React 与 react-select，避免开发链接引入两份实例。网页构建、测试和类型检查先编译组件库。Docker 在仓库内 分别安装锁定依赖，最终镜像只复制二进制、静态页面和第三方声明。
+登录与控制台共用 [Liquid Glass UI](../../liquid-glass-react/README.md)。构建时从 `@ops/liquid-glass-ui` 的公开入口读取 React 组件与 Tailwind CSS 样式，Vite 复用宿主 React。组件和渲染依赖均在本地交付。
 
-`AppearanceProvider` 提供明暗模式和一个稳定的 `environment` 场景。`VisualHero` 在完成帧混合后调用 `present(canvas)`，卸载时通知清空。只有活动镜片取样局部纹理。环境图只提供反射，网页正文仍由浏览器合成。没有背景画布时也可以独立操作。详见[光学与兼容性](../../liquid-glass-react/DESIGN.md)。
-
-`AppShell` 保留路由、页面横滑阈值和取消行为。正文横滑借助 `GlassHandle.preview` 传递连续预览值。标签栏负责光学和手势，真实链接负责地址与历史。`SelectionRail` 绑定面板标识，`ui`、`OpsSelect` 和 `Dialog` 只处理业务语义和样式。控件不读取业务数据，也不访问外部渲染服务。
+`AppearanceProvider` 负责主题与混合材质，`VisualHero` 独立绘制可选场景。`AppShell` 保留真实链接和正文横滑，`GlassTabBar` 和 `GlassLens` 负责标签栏及页内分段。无 WebGL 时应用保留拖动选择。弹窗由 UI SDK 管理焦点循环、退出及焦点恢复。长列表和图表使用静态阅读面。
 
 ## 接口
 

@@ -46,7 +46,6 @@ function Scene({ style, resolvedTheme }: { style: VisualStyle; resolvedTheme: 'l
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const lastCanvas = useRef<HTMLCanvasElement | null>(null)
   const heroRef = useRef<HTMLDivElement>(null)
-  const { glassScene } = useAppearance()
   const drawOnceRef = useRef<(() => void) | null>(null)
   const boundsRef = useRef({ left: 0, top: 0, width: 0, height: 0 })
   const motionRef = useRef<MotionState>({
@@ -229,7 +228,6 @@ function Scene({ style, resolvedTheme }: { style: VisualStyle; resolvedTheme: 'l
         elapsed += frameDelta
         if (mix === 1) previous = null
       }
-      glassScene.present(canvas)
     }
 
     const computed = getComputedStyle(canvas)
@@ -312,7 +310,6 @@ function Scene({ style, resolvedTheme }: { style: VisualStyle; resolvedTheme: 'l
     if (!reducedMotion) startAnimation()
     return () => {
       disposed = true
-      glassScene.present(null)
       lighting?.dispose()
       if (interaction) interaction.wake = null
       drawOnceRef.current = null
@@ -321,7 +318,7 @@ function Scene({ style, resolvedTheme }: { style: VisualStyle; resolvedTheme: 'l
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       stopAnimation()
     }
-  }, [glassScene, resolvedTheme, style, reducedMotion, interaction])
+  }, [resolvedTheme, style, reducedMotion, interaction])
 
   return (
     <div

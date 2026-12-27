@@ -7,7 +7,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe('Dialog', () => {
-  it('场景-008-13：清空全部必须输入匹配文本，取消不提交', () => {
+  it('场景-008-13：清空全部必须输入匹配文本，取消不提交', async () => {
     vi.useFakeTimers()
     const confirm = vi.fn(),
       close = vi.fn()
@@ -29,12 +29,10 @@ describe('Dialog', () => {
     expect(button).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(confirm).not.toHaveBeenCalled()
-    act(() => {
-      vi.advanceTimersByTime(180)
-    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(180) })
     expect(close).toHaveBeenCalledOnce()
   })
-  it('场景-008-14：焦点循环、Escape 退出并恢复触发点', () => {
+  it('场景-008-14：焦点循环、Escape 退出并恢复触发点', async () => {
     vi.useFakeTimers()
     function Harness() {
       const [open, setOpen] = useState(false)
@@ -53,16 +51,15 @@ describe('Dialog', () => {
     const trigger = screen.getByRole('button', { name: '打开详情' })
     trigger.focus()
     fireEvent.click(trigger)
+    await act(async () => { await vi.advanceTimersByTimeAsync(20) })
     expect(screen.getByRole('dialog')).toHaveFocus()
-    expect(screen.getByRole('dialog').querySelector(':scope > .lg-glass')).toHaveAttribute('aria-hidden', 'true')
-    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(screen.getByRole('dialog').querySelector(':scope > canvas[aria-hidden="true"]')).toHaveAttribute('aria-hidden', 'true')
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true })
     expect(screen.getByRole('button', { name: '末尾操作' })).toHaveFocus()
-    fireEvent.keyDown(document, { key: 'Tab' })
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' })
     expect(screen.getByRole('button', { name: '关闭详情' })).toHaveFocus()
-    fireEvent.keyDown(document, { key: 'Escape' })
-    act(() => {
-      vi.advanceTimersByTime(180)
-    })
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await act(async () => { await vi.advanceTimersByTimeAsync(180) })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
     expect(document.body.style.overflow).not.toBe('hidden')

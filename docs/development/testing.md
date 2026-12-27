@@ -14,7 +14,7 @@
 
 ## 玻璃控件
 
-在控制台目录先运行 `npm --prefix liquid-glass-react ci` 和 `npm ci`。首次直接调用 Vitest 前执行 `npm run glass:build`。常规类型检查、全量测试和网页构建会自动编译库。独立测试使用 `npm --prefix liquid-glass-react test`，完整矩阵见[组件库验收规格](../../liquid-glass-react/SPEC.md)。开发和独立回归可在组件库目录使用 [Storybook 镜像](../../liquid-glass-react/README.md#storybook-快速开始)。`npm run test:stories` 复用示例中的交互断言。光学变化另在实际浏览器核对，控制台的构建与运行不依赖 Storybook 服务。
+在控制台目录执行 `npm --prefix liquid-glass-react ci`、`npm ci` 和 `npm --prefix liquid-glass-react run check`。控制台的类型检查、测试和网页构建会先编译组件。直接调用 Vitest 前在控制台目录执行 `npm run glass:build`。参照[验收规格](../../liquid-glass-react/SPEC.md)检查拖动、焦点、链接和表单。可用 [Storybook](../../liquid-glass-react/README.md#storybook-快速开始)对照不同材质。
 
 在桌面和窄屏滚动账号、审计页面，观察导航与筛选菜单的可读性。拖动导航和正文分别验证取消、反向和松手只跳转一次。复核设置开关、日期面板、外观和嵌套对话框的键盘行为。浏览器调试仅使用测试数据。
 

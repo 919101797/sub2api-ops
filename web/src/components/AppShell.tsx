@@ -1,10 +1,10 @@
 import { ChartBarIcon, ClockIcon, Cog8ToothIcon, HomeIcon, ShieldCheckIcon, UsersIcon } from '@heroicons/react/24/solid'
-import { GlassTabBar, GlassToolbar, type GlassHandle } from '@liquid-glass/react'
+import { GlassTabBar, GlassLayer } from '@ops/liquid-glass-ui'
+import { previewPage, useRailGesture } from './railGesture'
 import {
   useEffect,
   useRef,
   useState,
-  type ComponentPropsWithoutRef,
   type CSSProperties,
   type PropsWithChildren,
   type TouchEvent as ReactTouchEvent,
@@ -29,22 +29,15 @@ const navigation = [
   { to: '/resources', label: '资源监控', short: '资源', icon: <ChartBarIcon /> },
 ]
 
-const tabs = navigation.map(({ to, short, icon }) => ({ value: to, href: to, label: short, icon }))
-
-// TabBar 负责手势，链接负责带上控制台的部署路径和浏览器历史。
-type TabLinkProps = ComponentPropsWithoutRef<'a'> & { href: string }
-
-function TabLink({ href, ...props }: TabLinkProps) {
-  return <Link {...props} to={href} />
-}
-
-function DesktopTabLink(props: TabLinkProps) {
-  const label = navigation.find(item => item.to === props.href)?.label
-  return <TabLink {...props} aria-label={label} title={label} />
-}
+const routeItems = (desktop: boolean) => navigation.map(({ to, short, icon, label }) => ({
+  value: to, label: short, icon,
+  link: <Link to={to} draggable={false} aria-label={desktop ? label : short} title={label} />,
+}))
+const desktopItems = routeItems(true)
+const mobileItems = routeItems(false)
 
 const SWIPE_EDGE_GUARD = 24
-const SWIPE_BLOCK_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [data-no-swipe], .lg-tab-bar, .lg-knob'
+const SWIPE_BLOCK_SELECTOR = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [data-no-swipe], [data-glass-host], [role="switch"], [role="slider"]'
 
 interface SwipeGesture {
   touchId: number
@@ -113,7 +106,10 @@ export function AppShell({
   const swipeGesture = useRef<SwipeGesture | null>(null)
   const suppressClickUntil = useRef(0)
   const workspaceInner = useRef<HTMLDivElement>(null)
-  const mobileLens = useRef<GlassHandle>(null)
+  const mobileNav = useRef<HTMLElement>(null)
+  const desktopGesture = useRailGesture()
+  const mobileGesture = useRailGesture()
+  const preview = (index: number | null) => previewPage(mobileNav.current?.querySelector('[data-glass-host]') ?? null, index)
   const snapBackTimer = useRef<number | null>(null)
   useEffect(() => {
     previousNavigationIndex.current = activeNavigationIndex
@@ -127,7 +123,7 @@ export function AppShell({
 
   const resetDraggedPage = (animateBack: boolean) => {
     const page = workspaceInner.current
-    mobileLens.current?.preview(null)
+    preview(null)
     if (!page) return
 
     page.classList.remove('workspace__inner--dragging')
@@ -212,7 +208,7 @@ export function AppShell({
       navigation.length - 1,
       Math.max(0, gesture.startIndex - draggedDistanceX / viewportWidth),
     )
-    mobileLens.current?.preview(indicatorIndex)
+    preview(indicatorIndex)
   }
 
   const finishPageSwipe = (event: ReactTouchEvent<HTMLElement>) => {
@@ -249,14 +245,11 @@ export function AppShell({
           <BrandMark />
           <strong>Sub2API <span className="brand-suffix">Ops</span></strong>
         </div>
-        <GlassTabBar
-          className="module-bar navigation"
-          aria-label="主导航"
-          items={tabs}
-          value={current.to}
-          link={DesktopTabLink}
-        />
-        <GlassToolbar className="workspace-tools">
+        <nav className="navigation" aria-label="主导航" {...desktopGesture}>
+          <GlassTabBar className="module-bar" aria-label="主导航" items={desktopItems} value={current.to} />
+        </nav>
+        <div className="workspace-tools" data-glass-host="">
+          <GlassLayer swell={false} />
           <button
             type="button"
             onClick={openCommand}
@@ -278,7 +271,7 @@ export function AppShell({
           >
             账户
           </button>
-        </GlassToolbar>
+        </div>
       </header>
       <main
         className="workspace"
@@ -307,16 +300,9 @@ export function AppShell({
           {children}
         </div>
       </main>
-      <nav className="mobile-nav" aria-label="移动端导航">
-        <GlassTabBar
-          ref={mobileLens}
-          role="presentation"
-          className="module-bar"
-          items={tabs}
-          value={current.to}
-          link={TabLink}
-          onClick={() => setPageEnterOffset(null)}
-        />
+      <nav ref={mobileNav} className="mobile-nav" aria-label="移动端导航"
+        onClick={() => setPageEnterOffset(null)} {...mobileGesture}>
+        <GlassTabBar className="module-bar" aria-label="移动端导航" items={mobileItems} value={current.to} />
       </nav>
       {accountOpen && (
         <Dialog title="当前账户" onClose={() => setAccountOpen(false)}>
@@ -367,7 +353,7 @@ function QuickJump({ accounts, onClose }: { accounts: AccountRuntime[]; onClose:
     results.current?.children[active]?.scrollIntoView?.({ block: 'nearest' })
   }, [active, keyword])
   return (
-    <Dialog title="快速跳转" onClose={onClose} className="command-dialog">
+    <Dialog title="快速跳转" onClose={onClose} initialFocus="[data-autofocus]" className="command-dialog">
       <GlassInput search className="command-input"
         data-autofocus
         aria-label="搜索功能"

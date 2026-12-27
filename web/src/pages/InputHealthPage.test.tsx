@@ -127,13 +127,13 @@ describe('InputHealthPage filters', () => {
     expect(screen.queryByRole('button', { name: '检索' })).toBeNull()
     const status = screen.getByRole('combobox', { name: '按审核状态过滤' })
     for (const control of screen.getAllByRole('combobox')) {
-      expect(control.closest('.ops-select__control')?.querySelector('.lg-glass')).toHaveAttribute('aria-hidden', 'true')
+      expect(control.closest('.ops-select__control')?.querySelector('canvas[aria-hidden="true"]')).toHaveAttribute('aria-hidden', 'true')
     }
     const range = screen.getByRole('button', { name: '选择日期时间范围' })
-    expect(range.querySelector('.lg-glass')).toHaveAttribute('aria-hidden', 'true')
+    expect(range.querySelector('canvas[aria-hidden="true"]')).toHaveAttribute('aria-hidden', 'true')
     fireEvent.click(range)
     const popover = screen.getByRole('dialog', { name: '选择日期时间范围' })
-    expect(popover.querySelector(':scope > .lg-glass')).toHaveAttribute('aria-hidden', 'true')
+    expect(popover.querySelector(':scope > canvas[aria-hidden="true"]')).toHaveAttribute('aria-hidden', 'true')
     fireEvent.click(range)
     fireEvent.mouseDown(status)
     expect(screen.getAllByRole('option', { selected: true })).toHaveLength(5)

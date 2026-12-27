@@ -46,12 +46,11 @@
   .settings-save-actions { gap: 8px; }
   .settings-grid { gap: 14px; }
   .settings-section { padding: 18px; }
-  .button.lg-button:where(.button--quiet, .account-delete) { min-height: 40px; }
+  .button:where(.button--quiet, .account-delete) { min-height: 40px; }
   .dialog-heading .button, .appearance-popover .button.appearance-close { width: 44px; min-height: 44px; }
-  .dialog-layer { padding: 14px; }
   .dialog-panel { max-height: calc(100dvh - 28px); }
-  .dialog-layer--drawer, .dialog-layer--wide { padding: 0; }
-  .dialog-layer--drawer .dialog-panel, .dialog-layer--wide .dialog-panel { height: 100dvh; border-radius: 0; }
+  .dialog-panel--drawer, .dialog-panel--wide { margin: 0; width: 100%; max-width: none; max-height: none; }
+  .dialog-panel--drawer, .dialog-panel--wide { height: 100dvh; border-radius: 0; }
   .dialog-heading { padding: 16px 20px; flex-shrink: 0; }
   .audit-session-body { padding: 12px 16px 22px; }
   .audit-detail-body { padding: 6px 18px 22px; }
@@ -131,7 +130,7 @@
   .prompt-content header, .prompt-drawer__identity { flex-wrap: wrap; }
   .prompt-content header > span { text-align: left; }
   .prompt-metadata > div { padding: 12px; }
-  .dialog-layer .button { min-height: 44px; }
+  .dialog-panel .button { min-height: 44px; }
   .dialog-actions { padding: 16px 20px; }
   .confirmation-body { padding: 20px; }
   input, select, .auth-form input, .glass-input input { font-size: 16px; }

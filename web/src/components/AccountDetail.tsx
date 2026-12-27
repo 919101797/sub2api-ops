@@ -1,4 +1,3 @@
-import { GlassLayer } from '@liquid-glass/react'
 import { useId, useState } from 'react'
 import type { AccountConfig, AccountInfrastructure, AccountRuntime } from '@shared/contracts'
 import { dateTime, percent } from '@/lib/format'
@@ -81,7 +80,6 @@ export function AccountDetail({ account, config, infrastructure, showEmail }: De
   const capacity = account.capacity
   return (
     <article className="account-detail" aria-labelledby="account-title">
-      <GlassLayer edge />
       <header className="account-profile">
         <div className="account-profile__info">
           <div className="account-profile__name">

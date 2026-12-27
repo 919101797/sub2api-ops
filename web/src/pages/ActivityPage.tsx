@@ -1,4 +1,4 @@
-import { GlassLayer, GlassPagination } from '@liquid-glass/react'
+import { Pagination } from '@/components/Pagination'
 import { ChoiceMenu } from '@/components/OpsSelect'
 import { SelectionRail } from '../components/SelectionRail'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
@@ -122,7 +122,6 @@ export function ActivityPage({ dashboard }: { dashboard: DashboardResponse }) {
         actions={<span className="record-limit">最多保留 500 条</span>}
       />
       <div className="workspace-sheet">
-        <GlassLayer edge />
         <div className="module-toolbar activity-toolbar">
           <GlassInput search className="filter-search"
             aria-label="搜索活动"
@@ -154,7 +153,7 @@ export function ActivityPage({ dashboard }: { dashboard: DashboardResponse }) {
             ))}
           </ol>
           {pages > 1 && (
-            <GlassPagination
+            <Pagination
               aria-label="活动分页"
               page={currentPage}
               total={pages}

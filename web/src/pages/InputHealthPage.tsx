@@ -1,4 +1,4 @@
-import { GlassLayer, GlassPopover } from '@liquid-glass/react'
+import { GlassCard } from '@ops/liquid-glass-ui'
 import { SelectionRail } from '../components/SelectionRail'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -551,7 +551,6 @@ export function InputHealthPage({ retention }: { retention: ServiceConfig['promp
       />
 
       <div className="workspace-sheet">
-        <GlassLayer edge />
         {prompts.error && data && <div className="stale-data-notice" role="alert">查询失败，保留上次查询结果。<Button variant="quiet" onClick={() => void prompts.refetch()}>重试</Button></div>}
         {prompts.error && !data ? <div className="prompt-page-error"><ErrorPanel message={prompts.error.message} onRetry={() => void prompts.refetch()} /></div> : (
           <>
@@ -682,7 +681,7 @@ export function InputHealthPage({ retention }: { retention: ServiceConfig['promp
                 <span>{timeRangeLabel}</span>
                 <ChevronDown size={14} aria-hidden="true" />
               </Button>
-              {timeRangeOpen && <GlassPopover className="prompt-time-range__popover" aria-label="选择日期时间范围" onDismiss={() => setTimeRangeOpen(false)}>
+              {timeRangeOpen && <GlassCard role="dialog" className="prompt-time-range__popover" aria-label="选择日期时间范围">
                 <header><strong>精确时间范围</strong><span>按当前浏览器时区选择</span></header>
                 <div className="prompt-time-range__fields">
                   <label className="prompt-time-field"><span>开始日期时间</span><GlassInput
@@ -707,7 +706,7 @@ export function InputHealthPage({ retention }: { retention: ServiceConfig['promp
                   <Button type="button" variant="quiet" disabled={!startAtDraft && !endAtDraft && !startAt && !endAt} onClick={clearCustomTime}>清除范围</Button>
                   <Button type="button" onClick={() => { if (applyCustomTime()) setTimeRangeOpen(false) }}>确认时间</Button>
                 </footer>
-              </GlassPopover>}
+              </GlassCard>}
             </div>
           </div>
           {filterOptions.error && <div className="form-error prompt-action-error" role="alert">无法读取 sub2api 用户与分组：{filterOptions.error.message}</div>}

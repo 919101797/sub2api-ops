@@ -80,15 +80,19 @@ describe('SettingsPage', () => {
     expect(minutes).toBeEnabled()
   })
 
-  it('场景-008-79：点击预留单位不会被数值输入框抢焦点', () => {
+  it('场景-008-79：点击预留单位不会被数值输入框抢焦点', async () => {
     mount()
     const unit = screen.getByRole('combobox', { name: '账号 1 的预留单位' })
     const amount = screen.getByRole('spinbutton', { name: '账号 1 的预留值' })
     expect(unit.closest('label')?.control).not.toBe(amount)
     const current = screen.getAllByText('百分比')[0]!
+    unit.focus()
     fireEvent.mouseDown(current)
     fireEvent.click(current)
-    expect(unit).toHaveFocus()
+    const list = await screen.findByRole('listbox')
+    expect(unit).toHaveAttribute('aria-expanded', 'true')
+    expect(unit === document.activeElement || list.contains(document.activeElement)).toBe(true)
+    expect(amount).not.toHaveFocus()
     fireEvent.click(screen.getByRole('option', { name: 'USD' }))
     expect(amount).toHaveValue(10)
     expect(screen.getByRole('button', { name: '保存配置' })).toBeEnabled()
@@ -99,7 +103,7 @@ describe('SettingsPage', () => {
     const field = screen.getAllByLabelText('稳定标识')[0]!
     const amount = screen.getByRole('spinbutton', { name: '账号 1 的预留值' })
     for (const input of [field, amount]) {
-      expect(input.parentElement?.querySelector('.lg-glass')).toHaveAttribute('aria-hidden', 'true')
+      expect(input.parentElement?.querySelector('canvas[aria-hidden="true"]')).toHaveAttribute('aria-hidden', 'true')
     }
     fireEvent.change(amount, { target: { value: '-1' } })
     expect(amount).toBeInvalid()

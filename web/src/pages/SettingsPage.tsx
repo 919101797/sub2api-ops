@@ -1,4 +1,4 @@
-import { GlassLayer, GlassSwitch as Switch } from '@liquid-glass/react'
+import { Switch } from '@ops/liquid-glass-ui'
 import { SelectionRail } from '../components/SelectionRail'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -309,7 +309,6 @@ export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
         )}
       </div>
       <div className="workspace-sheet">
-        <GlassLayer edge />
         {settingsOptions.error && (
           <div className="form-error" role="alert">
             无法读取 sub2api 账号、用户与分组列表：{settingsOptions.error.message}
@@ -586,7 +585,7 @@ export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
                     <label className="toggle-field span-2">
                       <Switch data-no-swipe aria-label={`账号 ${index + 1} 的余量自动再均分`}
                         checked={account.redistributionEnabled}
-                        onCheckedChange={(redistributionEnabled) => changeAccount(index, { redistributionEnabled })} />
+                        onChange={(redistributionEnabled) => changeAccount(index, { redistributionEnabled })} />
                       <span><strong>余量自动再均分</strong>
                         <small>扣除预留、已用成本和成员未用额度后，按配置份数与有效订阅数中的较大值均分。用量未知时暂停追加。关闭后保留已发额度，新周期自动关闭。</small>
                       </span>
@@ -596,7 +595,7 @@ export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
                         data-no-swipe
                         aria-label={`账号 ${index + 1} 的自动化`}
                         checked={account.enabled}
-                        onCheckedChange={(enabled) => changeAccount(index, { enabled })}
+                        onChange={(enabled) => changeAccount(index, { enabled })}
                       />
                       <span>
                         <strong>启用自动化</strong>
@@ -642,7 +641,7 @@ export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
                       data-no-swipe
                       aria-label="启用自动峰谷策略"
                       checked={draft.userConcurrencySchedule.enabled}
-                      onCheckedChange={(enabled) => changeConcurrencySchedule({ enabled })}
+                      onChange={(enabled) => changeConcurrencySchedule({ enabled })}
                     />
                     <span>
                       <strong>启用自动峰谷策略</strong>
@@ -903,7 +902,7 @@ export function SettingsPage({ dashboard }: { dashboard: DashboardResponse }) {
                     data-no-swipe
                     aria-label="临期自动使用重置卡"
                     checked={draft.resetSync.autoUseResetCredit}
-                    onCheckedChange={(autoUseResetCredit) => setDraft({
+                    onChange={(autoUseResetCredit) => setDraft({
                       ...draft,
                       resetSync: {
                         ...draft.resetSync,

@@ -2,7 +2,7 @@ import { SCENE_TOGGLE_EVENT } from './scenes/sceneInteraction'
 import { isLegend, type LegendStyle } from './scenes/legendStory'
 import { isCosmicStyle } from './scenes/cosmicMotion'
 import { Button } from './ui'
-import { GlassProvider, GlassPopover, createGlassScene, type GlassScene } from '@liquid-glass/react'
+import { GlassSurfaceProvider, GlassCard } from '@ops/liquid-glass-ui'
 import { SelectionRail } from './SelectionRail'
 import {
   createContext,
@@ -47,7 +47,6 @@ interface AppearancePreference {
   style: Background
 }
 interface AppearanceContextValue extends AppearancePreference {
-  glassScene: GlassScene
   resolvedTheme: 'light' | 'dark'
   setTheme: (theme: ThemeMode) => void
   setStyle: (style: Background) => void
@@ -89,7 +88,6 @@ export function AppearanceProvider({
   initialPreference: AppearancePreference
   children: ReactNode
 }) {
-  const [glassScene] = useState(() => createGlassScene('environment'))
   const [theme, setTheme] = useState(initialPreference.theme)
   const [style, updateStyle] = useState(initialPreference.style)
   const setStyle = useCallback(
@@ -116,8 +114,8 @@ export function AppearanceProvider({
     return () => query.removeEventListener('change', update)
   }, [theme, style])
   return (
-    <AppearanceContext.Provider value={{ glassScene, theme, style, resolvedTheme, setTheme, setStyle }}>
-      <GlassProvider theme={resolvedTheme} scene={glassScene}>{children}</GlassProvider>
+    <AppearanceContext.Provider value={{ theme, style, resolvedTheme, setTheme, setStyle }}>
+      <GlassSurfaceProvider surface="hybrid">{children}</GlassSurfaceProvider>
     </AppearanceContext.Provider>
   )
 }
@@ -207,9 +205,8 @@ export function AppearanceControl() {
       </button>
       {open &&
         createPortal(
-          <GlassPopover
+          <GlassCard role="dialog"
             ref={popoverRef}
-            onDismiss={close}
             className="appearance-popover"
             aria-label="外观设置"
             style={position}
@@ -230,7 +227,7 @@ export function AppearanceControl() {
               onChange={setTheme}
             />
             <SceneSwitcher />
-          </GlassPopover>,
+          </GlassCard>,
           document.body,
         )}
     </div>

@@ -37,7 +37,7 @@
 .reserve-field { min-width: 0; display: grid; gap: 7px; }
 .reserve-input { display: grid; grid-template-columns: minmax(0, 1fr) 104px; }
 .reserve-input > .glass-input { border-radius: 22px 0 0 22px; }
-.reserve-unit .ops-select__control { border-radius: 0 22px 22px 0; font-size: 13px; }
+.reserve-unit [role=combobox] { border-radius: 0 22px 22px 0; font-size: 13px; }
 .config-select { width: 100%; min-width: 0; font-size: 14px; }
 .button.account-delete { position: absolute; right: 14px; top: 12px; padding: 0 12px; min-height: 34px; font-size: 12px; }
 .compact-settings .toggle-field, .account-settings .toggle-field, .toggle-field {
@@ -46,7 +46,7 @@
 }
 .account-settings .toggle-field { grid-column: 1 / -1; }
 .toggle-field > span { display: flex; flex-direction: column; gap: 3px; }
-.toggle-field .lg-switch { --lg-track: color-mix(in srgb, var(--ink) 20%, transparent); margin-inline-end: 3px; }
+.toggle-field [role=switch] { padding: 0; touch-action: none; margin-inline-end: 3px; }
 .toggle-field strong { color: var(--ink); font-size: 14px; font-weight: 600; }
 .toggle-field small { font-size: 12px; font-weight: 400; color: var(--muted); }
 .span-2 { grid-column: span 2; }

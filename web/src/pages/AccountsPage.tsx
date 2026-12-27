@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { AccountInfrastructure, AccountRuntime, DashboardResponse } from '@shared/contracts'
 import { AccountDetail } from '@/components/AccountDetail'
-import { GlassLayer } from '@liquid-glass/react'
+import { GlassLayer } from '@ops/liquid-glass-ui'
 import { QuotaMeter } from '@/components/QuotaMeter'
 import { SelectionRail } from '@/components/SelectionRail'
 import { Button, ButtonLink, PageHeading, GlassInput } from '@/components/ui'
@@ -105,7 +105,7 @@ export function AccountsPage({ dashboard }: { dashboard: DashboardResponse }) {
                   <button
                     key={account.key}
                     type="button"
-                    className="account-option"
+                    data-glass-host={active ? "" : undefined} className="account-option"
                     aria-pressed={mobile ? undefined : active}
                     onClick={() => choose(account.key)}
                     ref={(node) => {
@@ -115,7 +115,7 @@ export function AccountsPage({ dashboard }: { dashboard: DashboardResponse }) {
                       }
                     }}
                   >
-                    {active && <GlassLayer />}
+                    {active && <GlassLayer swell={false} />}
                     <span className="account-option__name">
                       <strong>{account.label}</strong>
                       <small>#{account.accountId ?? '待解析'}</small>

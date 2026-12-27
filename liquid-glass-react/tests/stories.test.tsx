@@ -1,34 +1,8 @@
-import { afterEach, beforeEach, it, vi } from 'vitest'
-import { cleanup } from '@testing-library/react'
-import preview from '../.storybook/preview.js'
-import { composeStories, setProjectAnnotations } from '@storybook/react-vite'
-import * as forms from '../stories/Forms.stories.js'
-import * as feedback from '../stories/Feedback.stories.js'
-import * as data from '../stories/Data.stories.js'
-import * as navigation from '../stories/Navigation.stories.js'
-setProjectAnnotations(preview)
-beforeEach(() => {
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  )
-  HTMLElement.prototype.scrollIntoView = vi.fn()
+import { expect, it } from 'vitest'
+import { renderToString } from 'react-dom/server'
+import meta, { Library, Liquid, Frosted } from '../stories/Overview.stories'
+
+it.each([Library, Liquid, Frosted])('不同材质均展示表单和导航 ($name)', story => {
+  const html = renderToString(<meta.component {...story.args} />)
+  for (const label of ['今天', '筛选账号', '自动刷新', '预览']) expect(html).toContain(label)
 })
-afterEach(() => {
-  cleanup()
-  vi.unstubAllGlobals()
-})
-const { Search, Fields, Playback, Choices, DatePicker } = composeStories(forms)
-const { Dialog, Toast, Menu } = composeStories(feedback)
-const { Table, Pagination, Tree } = composeStories(data)
-const { Segments } = composeStories(navigation)
-for (const story of [Segments, Search, Fields, Playback, Choices, DatePicker, Dialog, Toast, Menu, Tree, Table, Pagination]) {
-  it(story.storyName, async () => {
-    await story.run()
-  })
-}
