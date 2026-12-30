@@ -682,30 +682,32 @@ export function InputHealthPage({ retention }: { retention: ServiceConfig['promp
                 <ChevronDown size={14} aria-hidden="true" />
               </Button>
               {timeRangeOpen && <GlassCard role="dialog" className="prompt-time-range__popover" aria-label="选择日期时间范围">
-                <header><strong>精确时间范围</strong><span>按当前浏览器时区选择</span></header>
-                <div className="prompt-time-range__fields">
-                  <label className="prompt-time-field"><span>开始日期时间</span><GlassInput
-                    type="datetime-local"
-                    step="60"
-                    value={startAtDraft}
-                    max={endAtDraft || undefined}
-                    onChange={(event) => { setStartAtDraft(event.target.value); setTimeError(null) }}
-                    aria-label="开始日期时间"
-                  /></label>
-                  <label className="prompt-time-field"><span>结束日期时间</span><GlassInput
-                    type="datetime-local"
-                    step="60"
-                    value={endAtDraft}
-                    min={startAtDraft || undefined}
-                    onChange={(event) => { setEndAtDraft(event.target.value); setTimeError(null) }}
-                    aria-label="结束日期时间"
-                  /></label>
+                <div className="glass-scroll">
+                  <header><strong>精确时间范围</strong><span>按当前浏览器时区选择</span></header>
+                  <div className="prompt-time-range__fields">
+                    <label className="prompt-time-field"><span>开始日期时间</span><GlassInput
+                      type="datetime-local"
+                      step="60"
+                      value={startAtDraft}
+                      max={endAtDraft || undefined}
+                      onChange={(event) => { setStartAtDraft(event.target.value); setTimeError(null) }}
+                      aria-label="开始日期时间"
+                    /></label>
+                    <label className="prompt-time-field"><span>结束日期时间</span><GlassInput
+                      type="datetime-local"
+                      step="60"
+                      value={endAtDraft}
+                      min={startAtDraft || undefined}
+                      onChange={(event) => { setEndAtDraft(event.target.value); setTimeError(null) }}
+                      aria-label="结束日期时间"
+                    /></label>
+                  </div>
+                  {timeError && <div className="prompt-time-range__error" role="alert">{timeError}</div>}
+                  <footer>
+                    <Button type="button" variant="quiet" disabled={!startAtDraft && !endAtDraft && !startAt && !endAt} onClick={clearCustomTime}>清除范围</Button>
+                    <Button type="button" onClick={() => { if (applyCustomTime()) setTimeRangeOpen(false) }}>确认时间</Button>
+                  </footer>
                 </div>
-                {timeError && <div className="prompt-time-range__error" role="alert">{timeError}</div>}
-                <footer>
-                  <Button type="button" variant="quiet" disabled={!startAtDraft && !endAtDraft && !startAt && !endAt} onClick={clearCustomTime}>清除范围</Button>
-                  <Button type="button" onClick={() => { if (applyCustomTime()) setTimeRangeOpen(false) }}>确认时间</Button>
-                </footer>
               </GlassCard>}
             </div>
           </div>

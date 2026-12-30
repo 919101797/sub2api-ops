@@ -111,7 +111,7 @@ describe('InputHealthPage filters', () => {
     expect(await screen.findByText(/筛选后共 0 条/)).toBeVisible()
   })
 
-  it('场景-006-07/008-80：修改筛选草稿后只在点击查询时请求', async () => {
+  it('场景-006-07/008-80/100：修改筛选草稿后只在点击查询时请求', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={client}><InputHealthPage retention={{ maxRequestBodyMiB: 10, normalRetentionDays: 5, riskRetentionDays: 30 }} /></QueryClientProvider>)
     await waitFor(() => expect(api.prompts).toHaveBeenCalledTimes(1))
@@ -133,6 +133,7 @@ describe('InputHealthPage filters', () => {
     expect(range.querySelector('canvas[aria-hidden="true"]')).toHaveAttribute('aria-hidden', 'true')
     fireEvent.click(range)
     const popover = screen.getByRole('dialog', { name: '选择日期时间范围' })
+    expect(popover.querySelector(':scope > .glass-scroll')).toContainElement(screen.getByRole('button', { name: '确认时间' }))
     expect(popover.querySelector(':scope > canvas[aria-hidden="true"]')).toHaveAttribute('aria-hidden', 'true')
     fireEvent.click(range)
     fireEvent.mouseDown(status)

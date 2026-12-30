@@ -2386,6 +2386,19 @@ void main() {
 }
 `
 
+// 场景把连续的环境光写到根元素的行内变量。只有配色方案和主题标识改变时才重采样全部玻璃。
+export function observeGlassTheme(root: HTMLElement, refresh: () => void) {
+  let scheme = root.style.colorScheme
+  const observer = new MutationObserver((changes) => {
+    const next = root.style.colorScheme
+    if (next === scheme && changes.every((change) => change.attributeName === 'style')) return
+    scheme = next
+    refresh()
+  })
+  observer.observe(root, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-style', 'style'] })
+  return observer
+}
+
 function createEngine(): GlassEngine | null {
   const glCanvas = document.createElement('canvas')
   const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false })
@@ -5042,11 +5055,7 @@ function createEngine(): GlassEngine | null {
     },
     true,
   )
-  // Theme switches (class="dark", data-theme, color-scheme) re-read every colour.
-  new MutationObserver(invalidateAll).observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['class', 'data-theme', 'style'],
-  })
+  observeGlassTheme(document.documentElement, invalidateAll)
   new MutationObserver(invalidateAll).observe(document.body, { attributes: true, attributeFilter: ['data-theme'], subtree: true })
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', invalidateAll)
   // A radial bend scales with the viewport.

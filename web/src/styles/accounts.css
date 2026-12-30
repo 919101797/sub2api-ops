@@ -13,11 +13,11 @@
   max-height: max(310px, 100dvh - var(--bar-height) - 108px);
 }
 .account-split .account-list {
-  padding: 10px; margin: -10px; overflow: auto; scrollbar-width: thin;
+  padding: 10px; margin: -10px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin;
   scroll-padding-block: 10px; overscroll-behavior: contain;
 }
 .account-split .fixed-groups { max-height: 16dvh; overflow: auto; }
-.account-list { display: grid; gap: 5px; }
+.account-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
 .account-option {
   position: relative; isolation: isolate; display: grid; align-items: center;
   grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px;

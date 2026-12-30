@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { BrowserRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -169,4 +170,23 @@ it('场景-008-86：定位长名单末尾的账号，保留大额数值和完整
   expect(screen.getByText('写入失败')).toBeInTheDocument()
   expect(screen.getByRole('alert')).toHaveTextContent('未收到分组写入结果')
   expect(screen.getByLabelText('搜索受管账号')).toBeInTheDocument()
+})
+
+it('场景-008-100：切换账号后画布仍限制在选项内，名单保留纵向滚动', () => {
+  const sheet = document.createElement('style')
+  sheet.textContent = ['accounts', 'glass'].map(name => readFileSync(`web/src/styles/${name}.css`, 'utf8')).join('\n')
+  document.head.append(sheet)
+  try {
+    render(<BrowserRouter><AccountsPage dashboard={dashboardFixture()} /></BrowserRouter>)
+    const other = screen.getByRole('button', { name: /备用账号/ })
+    fireEvent.click(other)
+    expect(other).toHaveAttribute('aria-pressed', 'true')
+    expect(other.querySelector(':scope > canvas')).toHaveAttribute('aria-hidden', 'true')
+    expect(getComputedStyle(other).overflow).toBe('clip')
+    const list = getComputedStyle(other.parentElement!)
+    expect(list.overflowX).toBe('hidden')
+    expect(list.overflowY).toBe('auto')
+  } finally {
+    sheet.remove()
+  }
 })

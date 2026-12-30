@@ -97,10 +97,11 @@
 }
 .skip-link { position: fixed; z-index: 210; left: 50%; top: -100px; transform: translateX(-50%); padding: 10px 18px; background: var(--paper); color: var(--ink); border-radius: 8px; box-shadow: var(--shadow-overlay); }.skip-link:focus { top: 8px; }
 .appearance-popover {
-  position: fixed; z-index: 100; width: min(456px, calc(100vw - 24px)); padding: 22px;
-  overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--rim); border-radius: 30px;
+  position: fixed; z-index: 100; width: min(456px, calc(100vw - 24px));
+  display: flex; flex-direction: column; border: 1px solid var(--rim); border-radius: 30px;
   background: var(--floating-surface); box-shadow: var(--pane-edge), var(--shadow-overlay);
 }
+.appearance-popover > .glass-scroll { padding: 22px; }
 .appearance-popover header { display: flex; gap: 10px; align-items: center; }
 .appearance-popover header strong { margin-right: auto; white-space: nowrap; font-size: 20px; font-weight: 650; }
 .appearance-popover .selection-rail { margin-block: 18px; }

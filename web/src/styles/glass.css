@@ -39,6 +39,15 @@
 @media (prefers-reduced-motion: no-preference) {
   .workspace-tools button:active { scale: .96; }
 }
+/* 弹层的玻璃画布向外留出阴影空间，只有里面的正文可以滚动。 */
+.glass-scroll {
+  min-height: 0; min-width: 0; border-radius: inherit; overflow-x: hidden; overflow-y: auto;
+  overscroll-behavior: contain; scrollbar-width: thin;
+}
+/* 限制滚动区内控件的画布余量，同时给焦点环和按压反馈留出空间。 */
+.account-option, .prompt-row .button, .glass-scroll :is(.button, .glass-input, .glass-rail, .ops-select__control) {
+  overflow: clip; overflow-clip-margin: 6px;
+}
 /* 页内镜片与主导航共用光学参数，槽宽取本组实际可用宽度。 */
 .selection-rail {
   container: rail / inline-size;

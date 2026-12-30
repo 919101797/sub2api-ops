@@ -96,9 +96,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--olive); }
 .disclosure[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
 .disclosure > div { overflow: hidden; min-height: 0; }
 [data-slot="dialog-backdrop"] { background: var(--overlay-backdrop); }
-.dialog-panel { position: fixed; inset: 0; margin: auto; padding: 0; display: block; color: var(--ink);
+.dialog-panel { position: fixed; inset: 0; margin: auto; padding: 0; display: flex; flex-direction: column; color: var(--ink);
   isolation: isolate; outline: 0; width: min(500px, 100vw - 28px); height: fit-content;
-  max-height: calc(100dvh - 48px); max-width: none; overflow-y: auto !important; border: 1px solid var(--rim); border-radius: 30px; background: var(--floating-surface); box-shadow: var(--pane-edge), var(--shadow-overlay); }
+  max-height: calc(100dvh - 48px); max-width: none; border: 1px solid var(--rim); border-radius: 30px; background: var(--floating-surface); box-shadow: var(--pane-edge), var(--shadow-overlay); }
 .dialog-heading { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px; gap: 20px; border-bottom: 1px solid var(--line); }
 .dialog-heading h2 { font-size: 19px; }
 .dialog-heading .button, .appearance-popover .button.appearance-close {
@@ -107,7 +107,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--olive); }
 }
 .dialog-panel--drawer, .dialog-panel--wide { margin-right: 12px; max-width: calc(100vw - 24px); }
 .dialog-panel--drawer { width: min(760px, 100%); height: calc(100dvh - 24px); max-height: none; }
-.dialog-panel--wide { width: min(1200px, 100%); height: calc(100dvh - 24px); max-height: none; display: flex; flex-direction: column; }
+.dialog-panel--wide { width: min(1200px, 100%); height: calc(100dvh - 24px); max-height: none; }
+.dialog-panel--wide > .glass-scroll { display: flex; flex-direction: column; flex: 1; }
 .confirmation-body { padding: 24px; display: flex; flex-direction: column; gap: 18px; }
 .confirmation-body p { color: var(--text-body); line-height: 1.8; }
 .dialog-actions { padding: 16px 24px; display: flex; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--line); }

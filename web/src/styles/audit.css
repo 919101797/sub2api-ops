@@ -81,21 +81,22 @@
 .prompt-time-range__trigger > span { overflow: hidden; font: 12px var(--mono); white-space: nowrap; text-overflow: ellipsis; }
 .prompt-time-range__trigger > svg:last-child { transition: transform .16s ease; }
 .prompt-time-range__trigger[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
-.prompt-time-range__popover { position: absolute; top: calc(100% + 8px); right: 0; z-index: 70; width: min(500px, 100cqi); padding: 18px; border: 1px solid var(--rim); border-radius: 22px; background: var(--floating-surface); box-shadow: var(--surface-edge), var(--shadow-overlay); }
-.prompt-time-range__popover > header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
-.prompt-time-range__popover > header strong { color: var(--ink); font-size: 13px; }
-.prompt-time-range__popover > header span { color: var(--muted); font-size: 12px; }
+.prompt-time-range__popover { position: absolute; top: calc(100% + 8px); right: 0; z-index: 70; width: min(500px, 100cqi); display: flex; flex-direction: column; border: 1px solid var(--rim); border-radius: 22px; background: var(--floating-surface); box-shadow: var(--surface-edge), var(--shadow-overlay); }
+.prompt-time-range__popover > .glass-scroll { padding: 18px; }
+.prompt-time-range__popover > .glass-scroll > header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.prompt-time-range__popover > .glass-scroll > header strong { color: var(--ink); font-size: 13px; }
+.prompt-time-range__popover > .glass-scroll > header span { color: var(--muted); font-size: 12px; }
 .prompt-time-range__fields { margin-top: 15px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .prompt-time-field input { padding-inline: 10px; font: 12px var(--mono); }
 .prompt-time-range__error { margin-top: 10px; padding: 8px 9px; border-radius: 12px; background: var(--danger-soft); color: var(--danger); font-size: 12px; }
-.prompt-time-range__popover > footer { margin-top: 15px; padding-top: 12px; display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); }
-.prompt-time-range__popover > footer .button { min-width: 0; padding: 0 11px; white-space: nowrap; }
+.prompt-time-range__popover > .glass-scroll > footer { margin-top: 15px; padding-top: 12px; display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); }
+.prompt-time-range__popover > .glass-scroll > footer .button { min-width: 0; padding: 0 11px; white-space: nowrap; }
 .prompt-action-notice, .prompt-action-error { margin-top: 10px; }
 .prompt-action-notice { padding: 9px 11px; border: 1px solid var(--success-border); border-radius: var(--radius-sm); background: var(--success-soft); color: var(--success); font-size: 12px; }
 .prompt-list { margin-top: 20px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); }
 .prompt-list__head, .prompt-row { display: grid; grid-template-columns: minmax(172px, 1.1fr) minmax(166px, 1.5fr) 108px minmax(125px, .76fr) 78px 60px; gap: 12px; align-items: center; }
 .prompt-list__head { min-height: 37px; padding: 0 16px; background: var(--surface-muted); color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.prompt-row { position: relative; width: 100%; min-height: 76px; padding: 14px 16px; background: var(--inset); color: inherit; text-align: left; transition: background .15s ease; }
+.prompt-row { position: relative; width: 100%; min-height: 76px; padding: 14px 16px; background: var(--inset); color: inherit; text-align: left; }
 .prompt-row + .prompt-row { border-top: 1px solid var(--line); }
 .prompt-row:hover { background: var(--surface-soft); }
 .prompt-row__open { position: absolute; inset: 0; z-index: 1; border-radius: inherit; background: transparent; cursor: pointer; }
@@ -197,7 +198,7 @@
 .prompt-session-timeline > div { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .prompt-session-date { min-height: 34px; padding: 0 14px; display: flex; align-items: center; gap: 7px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--surface-muted); color: var(--muted); font-size: 12px; font-weight: 650; }
 .prompt-session-timeline > div > .prompt-session-date:first-child { border-top: 0; }
-.prompt-session-timeline > div > button { position: relative; width: 100%; min-height: 88px; padding: 13px 14px; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 12px; background: transparent; color: inherit; cursor: pointer; text-align: left; transition: background .15s ease; }
+.prompt-session-timeline > div > button { position: relative; width: 100%; min-height: 88px; padding: 13px 14px; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 12px; background: transparent; color: inherit; cursor: pointer; text-align: left; }
 .prompt-session-timeline > div > button + button { border-top: 1px solid var(--line); }
 .prompt-session-timeline > div > button:hover { background: var(--surface-soft); }
 .prompt-session-timeline > div > button.active { background: var(--olive-soft); box-shadow: inset 3px 0 var(--olive); }

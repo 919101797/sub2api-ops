@@ -336,7 +336,7 @@ describe('AppShell mobile swipe navigation', () => {
     expect(within(screen.getByRole('navigation', { name: '移动端导航' })).getByRole('link', { name: '活动' })).toHaveAttribute('aria-current', 'page')
   })
 
-  it('场景-008-08：外观面板挂载到页面级弹层，关闭场景时保留明暗偏好', () => {
+  it('场景-008-08/100：外观面板挂载到页面级弹层，关闭场景时保留明暗偏好', () => {
     render(
       <AppearanceProvider initialPreference={{ theme: 'light', style: 'orbital' }}>
         <MemoryRouter>
@@ -353,6 +353,9 @@ describe('AppShell mobile swipe navigation', () => {
     expect(dialog.parentElement).toBe(document.body)
     expect(dialog.querySelector(':scope > canvas[aria-hidden="true"]')).toHaveAttribute('aria-hidden', 'true')
     expect(dialog.querySelectorAll('[data-glass-highlight]')).toHaveLength(1)
+    const scroll = dialog.querySelector(':scope > .glass-scroll')
+    expect(scroll?.querySelectorAll('.appearance-skin-options button')).toHaveLength(9)
+    expect(scroll?.querySelector(':scope > canvas')).toBeNull()
     const theme = document.documentElement.dataset.theme
     fireEvent.click(within(dialog).getByRole('button', { name: '关闭场景' }))
     expect(document.querySelector('.visual-hero')).toBeNull()

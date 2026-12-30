@@ -13,7 +13,7 @@
   transition-duration: 520ms;
 }
 @media (max-width: 580px) {
-  .appearance-popover { padding: 19px; }
+  .appearance-popover > .glass-scroll { padding: 19px 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .brand-mark .ops-ribbon-face, .brand-mark .ops-ribbon-edge { animation: none; }

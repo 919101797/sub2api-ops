@@ -32,13 +32,15 @@ export function Dialog({
     }}>
       <GlassDialogContent dim={0.36} initialFocus={initialFocus}
         className={`dialog-panel dialog-panel--${kind} ${closing ? 'is-closing' : ''} ${className}`}>
-        <header className="dialog-heading">
-          <GlassDialogTitle>{title}</GlassDialogTitle>
-          <Button variant="quiet" disabled={busy} aria-label={`关闭${title}`} onClick={close}>
-            <X size={19} aria-hidden="true" />
-          </Button>
-        </header>
-        {typeof children === 'function' ? children(close) : children}
+        <div className="glass-scroll">
+          <header className="dialog-heading">
+            <GlassDialogTitle>{title}</GlassDialogTitle>
+            <Button variant="quiet" disabled={busy} aria-label={`关闭${title}`} onClick={close}>
+              <X size={19} aria-hidden="true" />
+            </Button>
+          </header>
+          {typeof children === 'function' ? children(close) : children}
+        </div>
       </GlassDialogContent>
     </GlassDialog>
   )

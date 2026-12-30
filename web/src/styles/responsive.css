@@ -78,7 +78,7 @@
   .event-copy > div:first-child { flex-wrap: wrap; gap: 6px; }
   .event-copy > strong { overflow-wrap: anywhere; }
 
-  .prompt-time-range__popover { position: fixed; top: 100px; right: 12px; left: 12px; width: auto; max-height: calc(100dvh - 200px); overflow-y: auto; }
+  .prompt-time-range__popover { position: fixed; top: 100px; right: 12px; left: 12px; width: auto; max-height: calc(100dvh - 122px); }
   .prompt-time-range__fields { grid-template-columns: 1fr; }
   .prompt-pagination { align-items: flex-start; flex-direction: column; padding: 15px 0; gap: 12px; }
   .prompt-pagination > div { width: 100%; justify-content: space-between; }

@@ -28,7 +28,8 @@ details[open] > summary .user-analytics__chevron { transform: rotate(180deg); }
 }
 
 @keyframes chart-reveal { from { clip-path: inset(0 100% 0 0); opacity: .3; } to { clip-path: inset(0 0 0 0); opacity: 1; } }
-.prompt-native-chart svg { animation: chart-reveal 650ms var(--ease-out) both; }
+.prompt-native-chart svg { animation: chart-reveal 650ms var(--ease-out); }
 .prompt-list { transition: opacity 180ms; }.prompt-list[aria-busy="true"] { opacity: .6; }
 
-body, .workspace-bar, .panel, .account-link, .settings-section, .prompt-row, .dialog-panel { transition-property: background-color, border-color, color, box-shadow; transition-duration: 180ms; transition-timing-function: ease; }
+/* 动态场景已经连续插值颜色，避免在每次采样时重启整张表的过渡。 */
+:root[data-style="plain"] :is(body, .workspace-bar, .panel, .account-link, .settings-section, .prompt-row, .dialog-panel) { transition-property: background-color, border-color, color, box-shadow; transition-duration: 180ms; transition-timing-function: ease; }

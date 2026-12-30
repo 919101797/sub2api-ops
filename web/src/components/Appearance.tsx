@@ -211,22 +211,24 @@ export function AppearanceControl() {
             aria-label="外观设置"
             style={position}
           >
-            <header>
-              <strong>外观设置</strong>
-              {style !== 'plain' && (
-                <Button variant="quiet" onClick={clearScene}>关闭场景</Button>
-              )}
-              <Button variant="quiet" className="appearance-close" aria-label="关闭外观设置" onClick={close}>
-                <X size={16} />
-              </Button>
-            </header>
-            <SelectionRail
-              name="明暗模式"
-              items={themeOptions}
-              value={theme}
-              onChange={setTheme}
-            />
-            <SceneSwitcher />
+            <div className="glass-scroll">
+              <header>
+                <strong>外观设置</strong>
+                {style !== 'plain' && (
+                  <Button variant="quiet" onClick={clearScene}>关闭场景</Button>
+                )}
+                <Button variant="quiet" className="appearance-close" aria-label="关闭外观设置" onClick={close}>
+                  <X size={16} />
+                </Button>
+              </header>
+              <SelectionRail
+                name="明暗模式"
+                items={themeOptions}
+                value={theme}
+                onChange={setTheme}
+              />
+              <SceneSwitcher />
+            </div>
           </GlassCard>,
           document.body,
         )}

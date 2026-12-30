@@ -32,7 +32,7 @@ describe('Dialog', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(180) })
     expect(close).toHaveBeenCalledOnce()
   })
-  it('场景-008-14：焦点循环、Escape 退出并恢复触发点', async () => {
+  it('场景-008-14/100：焦点循环、Escape 退出并恢复触发点', async () => {
     vi.useFakeTimers()
     function Harness() {
       const [open, setOpen] = useState(false)
@@ -53,6 +53,7 @@ describe('Dialog', () => {
     fireEvent.click(trigger)
     await act(async () => { await vi.advanceTimersByTimeAsync(20) })
     expect(screen.getByRole('dialog')).toHaveFocus()
+    expect(screen.getByRole('button', { name: '末尾操作' }).closest('.glass-scroll')?.parentElement).toBe(screen.getByRole('dialog'))
     expect(screen.getByRole('dialog').querySelector(':scope > canvas[aria-hidden="true"]')).toHaveAttribute('aria-hidden', 'true')
     fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true })
     expect(screen.getByRole('button', { name: '末尾操作' })).toHaveFocus()
