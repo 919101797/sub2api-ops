@@ -20,11 +20,12 @@
 | `STATE_PATH` | `./data/state.json` | 自动化进度和活动；Compose 内为 `/data/state.json` |
 | `SUB2API_BASE_URL` | 默认 `http://sub2api:8080/api/v1` | 必须包含上游管理 API 的 `/api/v1` 前缀 |
 | `SUB2API_ADMIN_API_KEY` | 必填 | 服务端访问上游管理 API，不是普通用户的模型调用 Key |
+| `OPS_BILLING_REDIS_URL` | 周账同步必填，Compose 默认 `redis://redis:6379/0` | 与 Sub2API 同一个实例和逻辑库，刷新对应订阅的计费缓存 |
 | `SUB2API_DB_HOST` | 必填 | 上游 PostgreSQL 主机 |
 | `SUB2API_DB_PORT` | `5432` | PostgreSQL 端口 |
 | `SUB2API_DB_NAME` | 必填 | 已初始化的 Sub2API 数据库 |
 | `SUB2API_DB_USER` / `SUB2API_DB_PASSWORD` | 必填 | 用量分析只读角色和密码 |
-| `PROMPT_AUDIT_DB_USER` / `PROMPT_AUDIT_DB_PASSWORD` | 必填 | 审计读写角色；schema 使用 `sub2api_ops_writer` |
+| `PROMPT_AUDIT_DB_USER` / `PROMPT_AUDIT_DB_PASSWORD` | 必填 | 审计读写及受限周账函数调用角色，schema 使用 `sub2api_ops_writer` |
 | `PROMPT_CAPTURE_SECRET` | 至少 32 字符 | Nginx、Relay 和控制台共同使用的采集密钥 |
 | `PROMPT_MEDIA_PATH` | 默认 `/data/prompt-media` | 媒体目录；本地开发应改为可写相对路径 |
 | `SESSION_KEY_BASE64` | 解码后必须恰好 32 字节 | 加密浏览器会话 |

@@ -116,6 +116,18 @@ impl Engine {
             .filter(|v| a.target_group_ids.contains(&int(&v["group_id"])))
             .collect::<Vec<_>>();
         let state = self.store.account(k).await;
+        if !state["reset"]["pendingEvent"].is_null()
+            || !same(&state["reset"]["observation"], &obs, tol)
+        {
+            if state["capacity"].is_object() {
+                self.store
+                    .change(k, |v| {
+                        v["capacity"]["message"] = json!("等待订阅周期对齐，已暂停周限写入");
+                    })
+                    .await?;
+            }
+            return Ok(());
+        }
         let prev = if same(&state["capacity"], &obs, tol) {
             &state["capacity"]
         } else {

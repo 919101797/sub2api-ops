@@ -1,4 +1,4 @@
-// 只使用临时目录、随机端口、本次创建的 PostgreSQL 和本地模拟上游。
+// 仅使用临时目录、随机端口、隔离的 PostgreSQL 和 Valkey 及本地模拟上游。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
@@ -96,6 +96,11 @@ test('Ops Rust 端到端，隔离 PostgreSQL 15', { timeout: 180000 }, async (t)
   await db.connect()
   await db.query(await readFile('tests/schema.sql', 'utf8'))
   await db.query(await readFile('server/prompt-audit/schema.sql', 'utf8'))
+  await db.query(await readFile('deploy/weekly-window.sql', 'utf8'))
+  const cache = docker('run', '--rm', '-d', '-p', '127.0.0.1::6379', 'valkey/valkey:8.1')
+  t.after(() => docker('stop', '-t', '1', cache))
+  const cachePort = docker('port', cache, '6379/tcp').split(':').at(-1)
+  const redis = (...args) => docker('exec', cache, 'valkey-cli', '-n', '1', ...args)
   const token = randomUUID()
   await db.query("INSERT INTO api_keys VALUES(7,1,12,$1,'fixture','active',NULL)", [token])
   const cfg = JSON.parse(await readFile('config.example.json', 'utf8'))
@@ -118,13 +123,19 @@ test('Ops Rust 端到端，隔离 PostgreSQL 15', { timeout: 180000 }, async (t)
     reset = 0,
     credits = 0,
     credit = false,
-    resetFails = true,
     forwarded = 0,
     handshakes = 0,
     limit = 100,
     used = 50,
     cost = 50
-  let resetAt = Math.floor(Date.now() / 1000) + 86400
+  const boundary = Math.floor(Date.now() / 1000) - 60
+  let resetAt = boundary + 86400
+  await db.query(
+    `INSERT INTO usage_logs(account_id,user_id,subscription_id,group_id,billing_type,actual_cost,created_at)
+    VALUES (123,1,10,12,1,30,to_timestamp($1::bigint-1)),(123,1,10,12,1,2.000000004,to_timestamp($1)),
+           (123,1,10,12,1,3,to_timestamp($1::bigint+1)),(123,1,10,12,0,12,to_timestamp($1))`,
+    [boundary],
+  )
   const group = () => ({
     id: 12,
     name: 'fixture',
@@ -200,7 +211,7 @@ test('Ops Rust 端到端，隔离 PostgreSQL 15', { timeout: 180000 }, async (t)
     if (path === '/admin/openai/accounts/123/quota')
       return send({
         rate_limit: {
-          primary_window: { used_percent: used, reset_at: resetAt },
+          primary_window: { used_percent: used, reset_at: resetAt, limit_window_seconds: 604800 },
         },
         fetched_at: Math.floor(Date.now() / 1000),
         rate_limit_reset_credits: credit
@@ -233,7 +244,7 @@ test('Ops Rust 端到端，隔离 PostgreSQL 15', { timeout: 180000 }, async (t)
       })
     if (path === '/admin/subscriptions/10/reset-quota') {
       reset++
-      return send({}, resetFails ? 502 : 200)
+      return send({}, 502)
     }
     if (path === '/admin/users/batch-limits') {
       batches.push(JSON.parse(body))
@@ -304,6 +315,7 @@ test('Ops Rust 端到端，隔离 PostgreSQL 15', { timeout: 180000 }, async (t)
     SESSION_KEY_BASE64: key.toString('base64'),
     SUB2API_BASE_URL: url(mock) + '/api/v1',
     SUB2API_ADMIN_API_KEY: admin,
+    OPS_BILLING_REDIS_URL: `redis://${loop}:${cachePort}/1`,
     SUB2API_DB_HOST: loop,
     SUB2API_DB_NAME: 'postgres',
     SUB2API_DB_PORT: pgPort,
@@ -472,7 +484,7 @@ test('Ops Rust 端到端，隔离 PostgreSQL 15', { timeout: 180000 }, async (t)
     })
     assert.ok(c.revision !== d.configRevision)
   })
-  await t.test('场景-002/003 用卡只执行一次，重置回执不明时暂停，管理员确认后恢复', async () => {
+  await t.test('场景-002-16/17/18 与 003 用卡一次，账单校验、窗口追补与缓存重试', async () => {
     await until(async () => !!(await dash()).accounts[0].capacity)
     assert.equal(limit, 30)
     assert.equal(reset, 0)
@@ -480,20 +492,59 @@ test('Ops Rust 端到端，隔离 PostgreSQL 15', { timeout: 180000 }, async (t)
     await run('reset')
     await run('reset')
     assert.equal(credits, 1)
-    used = 2
-    resetAt += 604800
-    const pending = (await run('reset')).reset.pendingEvent
-    assert.equal(pending.inFlight, 10)
+    const week = async () =>
+      (
+        await db.query(
+          'SELECT weekly_usage_usd::float8 w, daily_usage_usd::float8 d, monthly_usage_usd::float8 m, extract(epoch FROM weekly_window_start)::bigint::float8 t FROM user_subscriptions WHERE id=10',
+        )
+      ).rows[0]
+    used = 0
     await run('reset')
-    assert.equal(reset, 1)
-    await api('reset/confirm', {
-      key: a.key,
-      eventId: pending.id,
-      subscriptionId: 10,
-      decision: 'completed',
-    })
+    resetAt += 7200
+    assert.equal((await run('reset')).reset.observation.usedPercent, 0)
+    await run('capacity')
+    assert.equal(limit, 30)
+    used = 32
+    await run('reset')
+    assert.equal((await week()).w, 35)
+    used = 5
+    cost = 5
+    resetAt = boundary + 604800
+    await db.query("UPDATE accounts SET extra=jsonb_build_object('codex_7d_reset_at',to_timestamp($1::bigint))", [
+      resetAt,
+    ])
+    await db.query('UPDATE user_subscriptions SET weekly_usage_usd=36')
+    assert.ok((await run('reset')).reset.pendingEvent)
+    assert.equal((await week()).w, 36)
+    await db.query('UPDATE user_subscriptions SET weekly_usage_usd=35')
+    redis('SET', 'billing:sub:1:12', 'old')
+    redis('SET', 'billing:sub:1:99', 'untouched')
+    redis('ACL', 'SETUSER', 'default', '-publish')
+    assert.ok((await run('reset')).reset.pendingEvent)
+    assert.deepEqual(await week(), { w: 5, d: 9, m: 47, t: boundary })
+    redis('ACL', 'SETUSER', 'default', '+publish')
+    redis('SET', 'billing:sub:1:12', 'stale')
     assert.equal((await run('reset')).reset.pendingEvent, null)
-    assert.equal(reset, 1)
+    assert.equal(redis('EXISTS', 'billing:sub:1:12'), '0')
+    assert.equal(redis('GET', 'billing:sub:1:99'), 'untouched')
+    assert.equal((await week()).w, 5)
+    // 模拟已处理的周期内仍有漏同步订阅。
+    await db.query("UPDATE user_subscriptions SET weekly_window_start=now()-interval '6 days',weekly_usage_usd=35")
+    await run('reset')
+    assert.deepEqual(await week(), { w: 5, d: 9, m: 47, t: boundary })
+    await run('reset')
+    assert.equal(reset, 0)
+    await assert.rejects(db.query('SELECT * FROM sub2api_ops.reconcile_week(123,99,10,$1)', [boundary]))
+    await db.query('SET ROLE sub2api_ops_writer')
+    try {
+      assert.equal(
+        (await db.query('SELECT changed FROM sub2api_ops.reconcile_week(123,12,10,$1)', [boundary])).rows[0].changed,
+        false,
+      )
+      await assert.rejects(db.query('UPDATE user_subscriptions SET weekly_usage_usd=0 WHERE false'))
+    } finally {
+      await db.query('RESET ROLE')
+    }
     const c = await dash()
     c.config.accounts[0].redistributionEnabled = true
     await api('config', c.config, 'PUT', 200, {
@@ -902,6 +953,19 @@ test('Ops Rust 端到端，隔离 PostgreSQL 15', { timeout: 180000 }, async (t)
     const out = env.WS_AUDIT_OUTBOX_PATH
     assert.equal((await readdir(out)).filter((x) => x.endsWith('.capture')).length, 2)
     await writeFile(join(out, 'a'.repeat(64) + '.capture'), Buffer.from([1, 2]))
+    // 场景-002-09 带未决在途标记重启，管理员核实前不得自动重发。
+    const saved = JSON.parse(await readFile(file, 'utf8'))
+    const history = saved.accounts[a.key].reset
+    const eventId = randomUUID()
+    history.pendingEvent = {
+      id: eventId,
+      inFlight: 10,
+      observation: history.observation,
+      targetSubscriptionIds: [10],
+      completedSubscriptionIds: [],
+      repair: true,
+    }
+    await writeFile(file, JSON.stringify(saved))
     await start('console', base)
     await start('relay', gateway)
     await until(async () => {
@@ -912,7 +976,10 @@ test('Ops Rust 端到端，隔离 PostgreSQL 15', { timeout: 180000 }, async (t)
     assert.equal(list.total, 2)
     assert.equal((await dash()).accounts[0].redistribution.rounds, 1)
     assert.equal(credits, 1)
-    assert.equal(reset, 1)
+    assert.equal((await run('reset')).reset.pendingEvent.inFlight, 10)
+    await api('reset/confirm', { key: a.key, eventId, subscriptionId: 10, decision: 'completed' })
+    assert.equal((await run('reset')).reset.pendingEvent, null)
+    assert.equal(reset, 0)
   })
   await api('auth/logout', {})
 })

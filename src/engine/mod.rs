@@ -16,6 +16,7 @@ use std::{
 use tokio::sync::{Mutex, Notify, RwLock, watch};
 mod capacity;
 mod reset;
+mod weekly;
 pub use capacity::estimate;
 pub struct Engine {
     pub api: Api,
@@ -23,6 +24,7 @@ pub struct Engine {
     config: RwLock<(Config, String)>,
     file: PathBuf,
     users: deadpool_postgres::Pool,
+    weekly: deadpool_postgres::Pool,
     changes: watch::Sender<u64>,
     credit: AtomicI64,
     early: Notify,
@@ -82,7 +84,13 @@ fn same(a: &V, b: &V, tol: i64) -> bool {
 fn observation(q: &V) -> Result<V> {
     let w = &q["rate_limit"]["primary_window"];
     ensure!(
-        w["used_percent"].is_number() && int(&w["reset_at"]) > 0,
+        w["used_percent"]
+            .as_f64()
+            .is_some_and(|p| (0.0..=100.0).contains(&p))
+            && int(&w["limit_window_seconds"]) == 604800
+            && int(&q["fetched_at"]) > 0
+            && int(&w["reset_at"]) > int(&q["fetched_at"])
+            && int(&w["reset_at"]) - int(&q["fetched_at"]) <= 604802,
         "上游未返回可用的周限窗口"
     );
     Ok(
@@ -100,6 +108,7 @@ impl Engine {
             store,
             config: RwLock::new((cfg, uuid())),
             file,
+            weekly: db::pool("PROMPT_AUDIT", "ops-weekly", 1, 5000, false)?,
             users: db::pool("SUB2API", "ops-users", 1, 3000, true)?,
             changes: watch::channel(0).0,
             credit: AtomicI64::new(i64::MAX),

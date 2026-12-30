@@ -4,6 +4,14 @@
 
 边界：Sub2API 只用官方镜像；生产机不运行 Node.js、npm 或 Docker 构建；不得覆盖 `.env`、`config.json`、`data/`。
 
+## 4.1.2 订阅周账
+
+先按原安装流程准备 Ops 数据库角色和 schema，再由数据库管理员在 Sub2API 数据库执行 `psql -X -v ON_ERROR_STOP=1 -f deploy/weekly-window.sql`。该文件只在 `sub2api_ops` 创建函数，只有控制台写角色获得执行权。函数核对唯一账号分组、七日快照、有效订阅与逐笔实扣，不授予业务表直接写权限。调用可更新订阅的周起点、周累计和更新时间。安装脚本本身不改订阅。
+
+在控制台设置 `OPS_BILLING_REDIS_URL`，主机、认证及逻辑库须与 Sub2API 相同。默认 `redis://redis:6379/0` 仅适用于同网络、无认证、零号库。受限用户需允许选择该库、使 `billing:sub:*` 失效和向 `subscription:cache:invalidate` 发布通知。不要把连接凭据放进源码或中继。接口和账单字段已按 Sub2API 0.2.33 核对。
+
+在开发机构建或下载并校验 4.1.2 镜像。保留原有挂载与数据，更新编排版本后先切换控制台，检查任务、活动和订阅周起点。待发件箱与审计队列清空后再切换中继，长连接可能需要重连。使用 `docker compose up -d --no-build --no-deps --pull never --wait` 加对应服务名。回滚只切回服务镜像和编排，保留已经对账的订阅和进度。回退之前应停用旧版无法识别的待处理事件所涉及的自动化任务，避免旧版清零。
+
 ## 4.1.1 界面与组件库
 
 从 4.0.0 或 4.1.0 升级只修改现有编排中的两处镜像引用为 `sub2api-operations-console:4.1.1`。在构建机准备镜像，在目标机校验归档并加载。保留端口、环境变量、数据、挂载与宿主机服务。等待任务空闲、审计写入与发件箱清空、隔离区无积压后，按下方命令依次更新控制台与中继。确认健康检查、登录页、静态资源和审计状态。中继切换期间现有 WebSocket 可能重连。
@@ -144,7 +152,7 @@ GRANT SELECT ON public.usage_logs, public.users, public.user_subscriptions TO su
 
 中继角色仅能执行 `sub2api_ops.resolve_gateway_user(text)`，不授予审计表读写或 `resolve_api_key(text)` 执行权限。
 
-从项目根目录运行 psql，以具备建 schema、函数及授权权限的管理员执行。`schema.sql` 中的审计角色固定为 `sub2api_ops_writer`，与 `.env.example` 一致；`.env` 的 `SUB2API_DB_USER` 填 `sub2api_ops_reader`。数据库地址必须能被运行 Ops 的主机或容器访问。
+从项目根目录运行 psql，以具备建 schema、函数及授权权限的管理员执行。`schema.sql` 中的审计角色固定为 `sub2api_ops_writer`，与 `.env.example` 一致；`.env` 的 `SUB2API_DB_USER` 填 `sub2api_ops_reader`。数据库地址必须能被运行 Ops 的主机或容器访问。安装审计 schema 后执行 [4.1.2 周账初始化](#412-订阅周账)，并核对 Redis 逻辑库。
 
 ## Nginx 接入
 

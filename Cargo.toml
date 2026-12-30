@@ -1,6 +1,6 @@
 [package]
 name = "ops"
-version = "4.1.1"
+version = "4.1.2"
 edition = "2024"
 publish = false
 
@@ -46,6 +46,7 @@ tower-http = {version="0.6",features=["fs"]}
 url = "2"
 uuid = { version="1",features=["v4"] }
 yawc = {version="0.5", features=["axum"]}
+redis = { version = "1.8.6", default-features = false, features = ["tokio-comp"] }
 
 [profile.dev]
 debug = 0

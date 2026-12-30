@@ -2,13 +2,14 @@ name: sub2api-quota-sync
 
 services:
   operations-console:
-    image: sub2api-operations-console:4.1.1
+    image: sub2api-operations-console:4.1.2
     container_name: sub2api-operations-console
     restart: unless-stopped
     init: true
     environment:
       SUB2API_BASE_URL: ${SUB2API_BASE_URL:-http://sub2api:8080/api/v1}
       SUB2API_ADMIN_API_KEY: ${SUB2API_ADMIN_API_KEY:?}
+      OPS_BILLING_REDIS_URL: ${OPS_BILLING_REDIS_URL:-redis://redis:6379/0}
       SUB2API_DB_HOST: ${SUB2API_DB_HOST:?}
       SUB2API_DB_PORT: ${SUB2API_DB_PORT:-5432}
       SUB2API_DB_NAME: ${SUB2API_DB_NAME:?}
@@ -59,7 +60,7 @@ services:
         max-file: "3"
 
   ws-audit-relay:
-    image: sub2api-operations-console:4.1.1
+    image: sub2api-operations-console:4.1.2
     container_name: sub2api-ws-audit-relay
     command: ["relay"]
     restart: unless-stopped

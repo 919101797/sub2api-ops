@@ -13,7 +13,7 @@
 
 Ops 作为独立服务接入已有 Sub2API，复用它的管理员身份、管理 API 和 PostgreSQL。它负责让额度变化、分配结果和审计记录可观察、可复核，不修改 Sub2API 镜像，也不重置 OpenAI 上游额度。本项目由社区独立维护，不是 Sub2API 官方组件。
 
-4.1.1 的登录与六个业务页面采用 [Liquid Glass UI](liquid-glass-react/README.md)。构建时使用随源码提供的组件和样式，不依赖外部组件服务器。
+4.1.2 的登录与六个业务页面采用 [Liquid Glass UI](liquid-glass-react/README.md)。构建时使用随源码提供的组件和样式，不依赖外部组件服务器。
 
 ## 能做什么
 
@@ -35,7 +35,7 @@ Ops 作为独立服务接入已有 Sub2API，复用它的管理员身份、管�
 
 ## 开始使用
 
-**前置条件：Rust 1.96、Node.js 24.15+（24 LTS）、npm、已有的 Sub2API 及其 PostgreSQL。** 审计会访问上游 `content_moderation_logs` 等表，并要求创建自己的 `sub2api_ops` schema；空数据库无法替代完整的 Sub2API 环境。先按[数据库准备](docs/operations/deployment.md#数据库准备)完成授权。
+**前置条件：Rust 1.96、Node.js 24.15+（24 LTS）、npm、已有的 Sub2API 及其 PostgreSQL、Redis。** 审计会访问上游 `content_moderation_logs` 等表，并要求创建自己的 `sub2api_ops` schema；空数据库无法替代完整的 Sub2API 环境。先按[数据库准备](docs/operations/deployment.md#数据库准备)完成授权。
 
 ```bash
 git clone https://github.com/919101797/sub2api-ops.git
